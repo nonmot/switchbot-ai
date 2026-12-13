@@ -1,0 +1,49 @@
+{
+  "name": "switchbot-ai",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24 <25",
+    "npm": ">=11 <12"
+  },
+  "packageManager": "npm@11.9.0",
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "prepare": "husky",
+    "lint": "eslint . --max-warnings=0",
+    "lint:fix": "eslint . --fix --max-warnings=0",
+    "format:check": "prettier . --check",
+    "format": "prettier . --write",
+    "build:packages": "npm run build -w @switchbot-ai/contracts && npm run build -w @switchbot-ai/core && npm run build -w @switchbot-ai/switchbot",
+    "typecheck": "npm run build:packages && npm run typecheck --workspaces && tsc -p tsconfig.tooling.json",
+    "test:unit": "vitest run --config vitest.config.ts",
+    "test:integration": "vitest run --config apps/worker/vitest.config.ts",
+    "test": "npm run test:unit && npm run test:integration",
+    "test:coverage:unit": "npm run test:unit -- --coverage",
+    "test:coverage:integration": "npm run test:integration -- --coverage",
+    "test:coverage": "npm run test:coverage:unit && npm run test:coverage:integration",
+    "build": "npm run build:packages && npm run build -w @switchbot-ai/cli && npm run build -w @switchbot-ai/worker",
+    "check": "npm run format:check && npm run lint && npm run typecheck && npm run test:coverage && npm run test:tooling && npm run build",
+    "precommit": "lint-staged --hide-all --concurrent false",
+    "test:tooling": "node --test scripts/tooling.test.mjs"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-plugin": "1.11.3",
+    "@cloudflare/workers-types": "5.20261210.1",
+    "@eslint/js": "10.0.1",
+    "@types/node": "24.19.5",
+    "eslint": "10.17.0",
+    "husky": "9.1.7",
+    "lint-staged": "17.7.0",
+    "prettier": "3.10.2",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.75.0",
+    "vitest": "4.1.12",
+    "wrangler": "4.173.1",
+    "@vitest/coverage-v8": "4.1.12"
+  }
+}

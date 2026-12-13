@@ -2,9 +2,9 @@
 
 ## プロジェクト構成
 
-現在は計画書のみで、コードと開発ツールは未実装。[docs/PLAN.md](docs/PLAN.md)で要件、[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)で設計、[docs/TODO.md](docs/TODO.md)でタスクと完了条件を確認する。
+P1〜P3を実装中。[docs/PLAN.md](docs/PLAN.md)で要件、[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)で設計、[docs/TODO.md](docs/TODO.md)でタスクと完了条件、[docs/IMPLEMENTATION.md](docs/IMPLEMENTATION.md)で検証の証跡と未完了条件を確認する。
 
-npm workspacesの配置予定:
+npm workspacesの配置:
 
 - `apps/cli`: 開発用の直接接続とリモートMCP接続を行うCLI。
 - `apps/worker`: Cloudflare Workers・Hono・MCP・Google OIDC・OAuth。
@@ -16,7 +16,7 @@ npm workspacesの配置予定:
 
 ## ビルド・テスト・開発コマンド
 
-Node.js 24 LTSを使用する。以下は計画中のコマンドであり、TODOのP1で実装してから使用する。
+Node.js 24 LTSを使用する。以下のコマンドはTODOのP1で整備する。実行結果は実装・検証記録を参照する。
 
 - `npm ci`: lockfileに固定した依存をインストールする。
 - `npm run lint` / `npm run format:check`: ESLint・Prettierで検査する。整形は`npm run format`。

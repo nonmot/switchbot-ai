@@ -18,6 +18,10 @@
   ],
   "dependencies": {
     "@switchbot-ai/contracts": "0.0.0",
-    "@switchbot-ai/core": "0.0.0"
+    "@switchbot-ai/core": "0.0.0",
+    "@switchbot-ai/switchbot": "0.0.0"
+  },
+  "bin": {
+    "switchbot-ai": "./dist/main.js"
   }
 }

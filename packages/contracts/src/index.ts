@@ -7,3 +7,157 @@ export const foundationStatusSchema = z.object({
 });
 
 export type FoundationStatus = z.infer<typeof foundationStatusSchema>;
+
+export const deviceAliasSchema = z.string().regex(/^[a-z][a-z0-9_-]{0,47}$/);
+export const scopeSchema = z.enum(['devices:read', 'devices:control']);
+export type Scope = z.infer<typeof scopeSchema>;
+export const toolNameSchema = z.enum([
+  'list_devices',
+  'get_climate',
+  'turn_light_off',
+]);
+export type ToolName = z.infer<typeof toolNameSchema>;
+
+export const toolInputSchemas = {
+  list_devices: z.object({}).strict(),
+  get_climate: z.object({ device: deviceAliasSchema }).strict(),
+  turn_light_off: z.object({ device: deviceAliasSchema }).strict(),
+} as const;
+
+export const publicErrorCodeSchema = z.enum([
+  'invalid_input',
+  'configuration_error',
+  'access_denied',
+  'unknown_device',
+  'unsupported_operation',
+  'device_unavailable',
+  'kind_mismatch',
+  'missing_device',
+  'parent_mismatch',
+  'duplicate_device',
+  'access_denied_or_quota',
+  'rate_limited',
+  'device_offline',
+  'hub_offline',
+  'upstream_error',
+  'invalid_response',
+  'network_error',
+  'timeout',
+]);
+export type PublicErrorCode = z.infer<typeof publicErrorCodeSchema>;
+export const publicErrorSchema = z
+  .object({ code: publicErrorCodeSchema })
+  .strict();
+
+export const deviceSummarySchema = z
+  .object({
+    alias: deviceAliasSchema,
+    kind: z.enum(['hub3', 'ir-light']),
+    readable: z.array(z.literal('climate')),
+    actions: z.array(z.literal('turn_light_off')),
+  })
+  .strict();
+export type DeviceSummary = z.infer<typeof deviceSummarySchema>;
+export const listDevicesResultSchema = z
+  .object({
+    devices: z.array(deviceSummarySchema),
+    unavailable: z.array(
+      z
+        .object({
+          alias: deviceAliasSchema,
+          reason: z.enum([
+            'missing_device',
+            'kind_mismatch',
+            'parent_mismatch',
+            'duplicate_device',
+          ]),
+        })
+        .strict(),
+    ),
+  })
+  .strict();
+export type ListDevicesResult = z.infer<typeof listDevicesResultSchema>;
+export const climateResultSchema = z
+  .object({
+    device: deviceAliasSchema,
+    temperature: z
+      .object({ value: z.number().finite(), unit: z.literal('celsius') })
+      .strict(),
+    humidity: z
+      .object({
+        value: z.number().int().min(0).max(100),
+        unit: z.literal('percent'),
+      })
+      .strict(),
+    retrievedAt: z.iso.datetime(),
+    observedAt: z.null(),
+  })
+  .strict();
+export type ClimateResult = z.infer<typeof climateResultSchema>;
+
+const operationBase = {
+  device: deviceAliasSchema,
+  action: z.literal('turn_light_off'),
+  actualState: z.literal('unknown'),
+  stateVerified: z.literal(false),
+};
+export const operationResultSchema = z.discriminatedUnion('status', [
+  z
+    .object({
+      ...operationBase,
+      status: z.literal('accepted'),
+      commandAccepted: z.literal(true),
+    })
+    .strict(),
+  z
+    .object({
+      ...operationBase,
+      status: z.literal('rejected'),
+      commandAccepted: z.literal(false),
+      reason: publicErrorCodeSchema,
+    })
+    .strict(),
+  z
+    .object({
+      ...operationBase,
+      status: z.literal('unknown'),
+      commandAccepted: z.null(),
+      reason: publicErrorCodeSchema,
+    })
+    .strict(),
+  z
+    .object({
+      ...operationBase,
+      status: z.literal('not_attempted'),
+      commandAccepted: z.literal(false),
+      reason: publicErrorCodeSchema,
+    })
+    .strict(),
+]);
+export type OperationResult = z.infer<typeof operationResultSchema>;
+export const toolResultSchemas = {
+  list_devices: listDevicesResultSchema,
+  get_climate: climateResultSchema,
+  turn_light_off: operationResultSchema,
+} as const;
+export type ToolInputMap = {
+  [K in ToolName]: z.infer<(typeof toolInputSchemas)[K]>;
+};
+export type ToolResultMap = {
+  [K in ToolName]: z.infer<(typeof toolResultSchemas)[K]>;
+};
+export type PublicResult = ToolResultMap[ToolName];
+export const publicEnvelopeSchema = z.discriminatedUnion('ok', [
+  z
+    .object({
+      ok: z.literal(true),
+      result: z.union([
+        listDevicesResultSchema,
+        climateResultSchema,
+        operationResultSchema,
+      ]),
+    })
+    .strict(),
+  z.object({ ok: z.literal(false), error: publicErrorSchema }).strict(),
+]);
+export type PublicEnvelope = z.infer<typeof publicEnvelopeSchema>;

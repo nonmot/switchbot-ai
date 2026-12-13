@@ -13,6 +13,9 @@ coverage/
 *.key
 secrets/
 secrets.*
+credentials.json
+credentials.*.json
+!credentials.example.json
 devices.json
 devices.*.json
 !devices.example.json

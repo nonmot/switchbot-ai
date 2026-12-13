@@ -17,6 +17,31 @@ pre-commitはステージ済みファイルをlint・formatし、コード・依
 
 通常のローカルWorker開発は `npm run dev -w @switchbot-ai/worker`。デプロイと実機試験は自動検査に含めない。実環境の未完了条件は[実装・検証記録](IMPLEMENTATION.md)を参照。
 
+## 直接接続CLIの準備
+
+次は本人が実機試験を始めるときの手順。設定例はダミー値で、そのまま実機へは接続できない。通常の自動検査では実行しない。
+
+```sh
+install -d -m 700 "$HOME/.config/switchbot-ai"
+cp examples/devices.example.json "$HOME/.config/switchbot-ai/devices.json"
+cp examples/credentials.example.json "$HOME/.config/switchbot-ai/credentials.json"
+chmod 600 "$HOME/.config/switchbot-ai/devices.json" "$HOME/.config/switchbot-ai/credentials.json"
+```
+
+本人の端末だけで、credentials.jsonのToken・Secretとdevices.jsonの実機対応を編集する。値をチャット・ログ・Gitへ貼らない。専用ディレクトリ0700・ファイル0600が必要で、緩い権限やシンボリックリンクの秘密値ファイルをCLIは拒否する。
+
+```sh
+npm run build
+node apps/cli/dist/main.js --direct list_devices --json
+node apps/cli/dist/main.js --direct get_climate living-hub --json
+```
+
+設定場所を変える場合は `SWITCHBOT_AI_CONFIG_DIR` または `--config <devices.jsonのパス>`・`--credentials <credentials.jsonのパス>` を使う。資格情報の値や実IDを引数に渡さない。`--json` はstdoutに共有契約の1結果を出し、人向け表示はstderrに出す。
+
+実機操作は、対象の別名と専用OFFを本人が確認した後に `--direct turn_light_off living-light` を明示して行う。確認前の `dedicatedOffConfirmed:false` では実行しない。API受付を実状態の確認とみなさず、受付不明なら物理的に確認してから次の要求を判断する。[結果の契約](CONTRACTS.md)も参照。
+
+終了コードは、0が正常読取またはAPI受付、2が引数／設定不良、3が認可／許可対象／能力の拒否、4が上流の読取失敗・明確な拒否等、5が操作の受付不明。直接モードは必ず `--direct` で選び、リモート障害時の代替経路にはしない。
+
 ## GitHub Actionsと必須チェック
 
 `.github/workflows/ci.yml` は `pull_request` で動作し、fork由来PRもSecrets不要・読取権限だけで検査する。`pull_request_target` は使用しない。検査は `quality`、`test`、`build` に分け、集約する `ci` は依存ジョブの失敗・キャンセル・スキップを成功扱いにしない。

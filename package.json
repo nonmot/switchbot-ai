@@ -21,29 +21,33 @@
     "build:packages": "npm run build -w @switchbot-ai/contracts && npm run build -w @switchbot-ai/core && npm run build -w @switchbot-ai/switchbot",
     "typecheck": "npm run build:packages && npm run typecheck --workspaces && tsc -p tsconfig.tooling.json",
     "test:unit": "vitest run --config vitest.config.ts",
-    "test:integration": "vitest run --config apps/worker/vitest.config.ts",
+    "test:integration": "npm run test:integration:worker && npm run test:integration:cli",
     "test": "npm run test:unit && npm run test:integration",
     "test:coverage:unit": "npm run test:unit -- --coverage",
-    "test:coverage:integration": "npm run test:integration -- --coverage",
+    "test:coverage:integration": "npm run test:integration:worker -- --coverage && npm run test:integration:cli -- --coverage",
     "test:coverage": "npm run test:coverage:unit && npm run test:coverage:integration",
     "build": "npm run build:packages && npm run build -w @switchbot-ai/cli && npm run build -w @switchbot-ai/worker",
     "check": "npm run format:check && npm run lint && npm run typecheck && npm run test:coverage && npm run test:tooling && npm run build",
     "precommit": "lint-staged --hide-all --concurrent false",
-    "test:tooling": "node --test scripts/tooling.test.mjs"
+    "test:tooling": "node --test scripts/tooling.test.mjs",
+    "test:integration:worker": "vitest run --config apps/worker/vitest.config.ts",
+    "test:integration:cli": "vitest run --config apps/cli/vitest.integration.config.ts"
   },
   "devDependencies": {
     "@cloudflare/vitest-plugin": "1.11.3",
     "@cloudflare/workers-types": "5.20261210.1",
     "@eslint/js": "10.0.1",
     "@types/node": "24.19.5",
+    "@vitest/coverage-v8": "4.1.12",
+    "esbuild": "0.28.2",
     "eslint": "10.17.0",
     "husky": "9.1.7",
     "lint-staged": "17.7.0",
+    "miniflare": "5.20261208.1",
     "prettier": "3.10.2",
     "typescript": "5.9.3",
     "typescript-eslint": "8.75.0",
     "vitest": "4.1.12",
-    "wrangler": "4.173.1",
-    "@vitest/coverage-v8": "4.1.12"
+    "wrangler": "4.173.1"
   }
 }

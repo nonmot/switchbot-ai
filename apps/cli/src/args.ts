@@ -6,57 +6,146 @@ import {
 } from '@switchbot-ai/contracts';
 import { AppError } from '@switchbot-ai/core';
 
-export interface DirectArgs {
+interface CommonArgs {
+  json: boolean;
+  configPath?: string;
+}
+export interface DirectArgs extends CommonArgs {
   mode: 'direct';
   tool: ToolName;
   input: ToolInputMap[ToolName];
-  json: boolean;
-  configPath?: string;
   credentialsPath?: string;
 }
-export function parseArgs(args: readonly string[]): DirectArgs {
+export interface RemoteArgs extends CommonArgs {
+  mode: 'remote';
+  tool: ToolName;
+  input: ToolInputMap[ToolName];
+  serverUrl?: string;
+}
+export interface SessionArgs extends CommonArgs {
+  mode: 'login' | 'logout';
+  serverUrl?: string;
+}
+export interface BootstrapArgs {
+  mode: 'bootstrap-owner';
+  json: boolean;
+  credentialsPath: string;
+  outputPath: string;
+  loopbackPort?: number;
+}
+export type CliArgs =
+  DirectArgs | RemoteArgs | SessionArgs | BootstrapArgs | { mode: 'help' };
+export const CLI_HELP = `Usage:
+  switchbot-ai <list_devices|get_climate ALIAS|turn_light_off ALIAS> --server https://WORKER/mcp [--json]
+  switchbot-ai <login|logout> --server https://WORKER/mcp
+  switchbot-ai bootstrap-owner --credentials secrets/google-staging.json [--port 42813] [--output secrets/owner-staging.json]
+  switchbot-ai --direct <list_devices|get_climate ALIAS|turn_light_off ALIAS> [--config PATH] [--credentials PATH] [--json]
+
+Remote mode is the default. --config may select a public JSON {"serverUrl":"https://WORKER/mcp"} file.
+Default remote config: ~/.config/switchbot-ai/connection.json; private tokens stay in its token-cache directory.
+Bootstrap credentials are read only from a private JSON file with clientId, clientSecret, loopbackPort.
+Register the exact fixed bootstrap redirect URI http://127.0.0.1:PORT/callback with your Google Web application client.
+SwitchBot credentials are used only with explicit --direct. No remote failure falls back to direct mode.
+`;
+export function parseArgs(args: readonly string[]): CliArgs {
+  if (args.includes('--help') || args.includes('-h')) return { mode: 'help' };
   const flags = new Set<string>();
+  const values = new Map<string, string>();
   const positional: string[] = [];
-  let configPath: string | undefined;
-  let credentialsPath: string | undefined;
   for (let index = 0; index < args.length; index++) {
     const value = args[index];
-    if (value === undefined) throw new AppError('invalid_input');
+    if (!value) throw new AppError('invalid_input');
     if (!value.startsWith('-')) {
       positional.push(value);
       continue;
     }
     if (
-      !['--direct', '--json', '--config', '--credentials'].includes(value) ||
+      ![
+        '--direct',
+        '--json',
+        '--config',
+        '--credentials',
+        '--server',
+        '--output',
+        '--port',
+      ].includes(value) ||
       flags.has(value)
     )
       throw new AppError('invalid_input');
     flags.add(value);
-    if (value === '--config' || value === '--credentials') {
-      const path = args[++index];
-      if (!path || path.startsWith('-') || path.includes('\0'))
+    if (value !== '--direct' && value !== '--json') {
+      const argument = args[++index];
+      if (!argument || argument.startsWith('-') || argument.includes('\0'))
         throw new AppError('invalid_input');
-      if (value === '--config') configPath = path;
-      else credentialsPath = path;
+      values.set(value, argument);
     }
   }
-  const command = toolNameSchema.safeParse(positional[0]);
+  const configPath = values.get('--config');
+  const credentialsPath = values.get('--credentials');
+  const serverUrl = values.get('--server');
+  const json = flags.has('--json');
+  const common = { json, ...(configPath ? { configPath } : {}) };
+  const command = positional[0];
+  if (command === 'bootstrap-owner') {
+    if (
+      flags.has('--direct') ||
+      serverUrl ||
+      configPath ||
+      !credentialsPath ||
+      positional.length !== 1
+    )
+      throw new AppError('invalid_input');
+    const port = values.get('--port');
+    const loopbackPort = port && /^\d+$/.test(port) ? Number(port) : undefined;
+    if (port && (!loopbackPort || loopbackPort > 65535))
+      throw new AppError('invalid_input');
+    return {
+      mode: 'bootstrap-owner',
+      json,
+      credentialsPath,
+      outputPath: values.get('--output') ?? 'secrets/owner-staging.json',
+      ...(loopbackPort ? { loopbackPort } : {}),
+    };
+  }
+  if (flags.has('--output') || flags.has('--port'))
+    throw new AppError('invalid_input');
+  if (command === 'login' || command === 'logout') {
+    if (flags.has('--direct') || credentialsPath || positional.length !== 1)
+      throw new AppError('invalid_input');
+    return { ...common, mode: command, ...(serverUrl ? { serverUrl } : {}) };
+  }
+  const aliases: Record<string, string> = {
+    list: 'list_devices',
+    status: 'get_climate',
+    off: 'turn_light_off',
+  };
+  const tool = toolNameSchema.safeParse(
+    command ? (aliases[command] ?? command) : undefined,
+  );
   if (
-    !flags.has('--direct') ||
-    !command.success ||
-    positional.length !== (command.data === 'list_devices' ? 1 : 2)
+    !tool.success ||
+    positional.length !== (tool.data === 'list_devices' ? 1 : 2)
   )
     throw new AppError('invalid_input');
-  const input =
-    command.data === 'list_devices' ? {} : { device: positional[1] };
-  if (!toolInputSchemas[command.data].safeParse(input).success)
+  const input = tool.data === 'list_devices' ? {} : { device: positional[1] };
+  if (!toolInputSchemas[tool.data].safeParse(input).success)
     throw new AppError('invalid_input');
+  if (flags.has('--direct')) {
+    if (serverUrl) throw new AppError('invalid_input');
+    return {
+      ...common,
+      mode: 'direct',
+      tool: tool.data,
+      input: input as ToolInputMap[ToolName],
+      ...(credentialsPath ? { credentialsPath } : {}),
+    };
+  }
+  if (credentialsPath) throw new AppError('invalid_input');
   return {
-    mode: 'direct',
-    tool: command.data,
+    ...common,
+    mode: 'remote',
+    tool: tool.data,
     input: input as ToolInputMap[ToolName],
-    json: flags.has('--json'),
-    ...(configPath ? { configPath } : {}),
-    ...(credentialsPath ? { credentialsPath } : {}),
+    ...(serverUrl ? { serverUrl } : {}),
   };
 }

@@ -1,10 +1,12 @@
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { mkdir } from 'node:fs/promises';
 import {
   publicEnvelopeSchema,
   type PublicEnvelope,
 } from '@switchbot-ai/contracts';
 import {
+  AppError,
   createDeviceService,
   executeTool,
   publicErrorCode,
@@ -13,17 +15,37 @@ import {
   createSwitchBotClient,
   type SwitchBotClientOptions,
 } from '@switchbot-ai/switchbot';
-import { parseArgs } from './args.js';
-import { readPrivateJson } from './private-config.js';
+import { CLI_HELP, parseArgs } from './args.js';
+import { readPrivateJson, readPublicJson } from './private-config.js';
 import { exitCodeFor, formatHuman } from './output.js';
+import {
+  canonicalResource,
+  CliOAuth,
+  LoginRequiredError,
+  openBrowser,
+  RemoteRevocationUnconfirmedError,
+} from './oauth-client.js';
+import { privateDirectory } from './token-store.js';
+import { callRemoteCommand } from './remote.js';
+import { bootstrapOwner } from './bootstrap-owner.js';
 
 export * from './args.js';
 export * from './output.js';
 export * from './private-config.js';
+export * from './remote.js';
+export * from './oauth-client.js';
+export * from './bootstrap-owner.js';
 export interface CliOptions {
   stdout?: (text: string) => void;
   stderr?: (text: string) => void;
   clientOptions?: SwitchBotClientOptions;
+  fetch?: typeof fetch;
+  browser?: (url: URL) => Promise<void>;
+}
+function object(value: unknown): Record<string, unknown> {
+  if (!value || typeof value !== 'object' || Array.isArray(value))
+    throw new AppError('configuration_error');
+  return value as Record<string, unknown>;
 }
 export async function runCli(
   args: readonly string[],
@@ -37,30 +59,137 @@ export async function runCli(
   let envelope: PublicEnvelope;
   try {
     const parsed = parseArgs(args);
+    if (parsed.mode === 'help') {
+      stdout(CLI_HELP);
+      return 0;
+    }
     json = parsed.json;
-    // This environment variable selects only a path; no credential value is read from env.
+    if (parsed.mode === 'bootstrap-owner') {
+      const credentials = object(await readPrivateJson(parsed.credentialsPath));
+      const loopbackPort = parsed.loopbackPort ?? credentials.loopbackPort;
+      if (
+        typeof credentials.clientId !== 'string' ||
+        !credentials.clientId ||
+        typeof credentials.clientSecret !== 'string' ||
+        !credentials.clientSecret ||
+        typeof loopbackPort !== 'number' ||
+        !Number.isInteger(loopbackPort) ||
+        loopbackPort < 1 ||
+        loopbackPort > 65535
+      )
+        throw new AppError('configuration_error');
+      await bootstrapOwner({
+        clientID: credentials.clientId,
+        clientSecret: credentials.clientSecret,
+        loopbackPort,
+        outputFile: parsed.outputPath,
+        ...(options.fetch ? { fetch: options.fetch } : {}),
+        browser:
+          options.browser ??
+          ((url) => openBrowser(url, (text) => stderr(`${text}\n`))),
+        print: (text) => stdout(`${text}\n`),
+      });
+      return 0;
+    }
+    // Environment variables select paths only; credential values are never read from argv/env.
     const directory =
       process.env.SWITCHBOT_AI_CONFIG_DIR ??
       join(homedir(), '.config', 'switchbot-ai');
-    const config = await readPrivateJson(
-      parsed.configPath ?? join(directory, 'devices.json'),
-    );
-    const credentials = await readPrivateJson(
-      parsed.credentialsPath ?? join(directory, 'credentials.json'),
-    );
-    const service = createDeviceService(
-      config,
-      createSwitchBotClient(credentials, options.clientOptions),
-    );
-    const result = await executeTool(
-      service,
-      { subject: 'local-direct', scopes: ['devices:read', 'devices:control'] },
-      parsed.tool,
-      parsed.input,
-    );
-    envelope = publicEnvelopeSchema.parse({ ok: true, result });
+    if (parsed.mode === 'direct') {
+      const config = await readPrivateJson(
+        parsed.configPath ?? join(directory, 'devices.json'),
+      );
+      const credentials = await readPrivateJson(
+        parsed.credentialsPath ?? join(directory, 'credentials.json'),
+      );
+      const service = createDeviceService(
+        config,
+        createSwitchBotClient(credentials, options.clientOptions),
+      );
+      const result = await executeTool(
+        service,
+        {
+          subject: 'local-direct',
+          scopes: ['devices:read', 'devices:control'],
+        },
+        parsed.tool,
+        parsed.input,
+      );
+      envelope = publicEnvelopeSchema.parse({ ok: true, result });
+    } else {
+      const connection = parsed.serverUrl
+        ? { serverUrl: parsed.serverUrl }
+        : object(
+            await readPublicJson(
+              parsed.configPath ?? join(directory, 'connection.json'),
+            ),
+          );
+      if (typeof connection.serverUrl !== 'string')
+        throw new AppError('configuration_error');
+      let serverUrl: string;
+      try {
+        serverUrl = canonicalResource(connection.serverUrl).href;
+      } catch {
+        throw new AppError('configuration_error');
+      }
+      // Create only the selected application directory and its immediate config parent.
+      await mkdir(dirname(directory), { mode: 0o700 }).catch(
+        (error: NodeJS.ErrnoException) => {
+          if (error.code !== 'EEXIST') throw error;
+        },
+      );
+      await privateDirectory(directory);
+      const remoteOptions = {
+        serverUrl,
+        cacheDirectory: join(directory, 'token-cache'),
+        ...(options.fetch ? { fetch: options.fetch } : {}),
+      };
+      if (parsed.mode === 'login' || parsed.mode === 'logout') {
+        const oauth = new CliOAuth(remoteOptions);
+        if (parsed.mode === 'login')
+          await oauth.login(
+            options.browser ??
+              ((url) => openBrowser(url, (text) => stderr(`${text}\n`))),
+          );
+        else await oauth.logout();
+        if (json)
+          stdout(`${JSON.stringify({ ok: true, action: parsed.mode })}\n`);
+        else
+          stderr(
+            parsed.mode === 'login'
+              ? 'Logged in.\n'
+              : 'Current CLI connection logged out.\n',
+          );
+        return 0;
+      }
+      if (parsed.mode !== 'remote') throw new AppError('invalid_input');
+      const command =
+        parsed.tool === 'list_devices'
+          ? { action: 'list' as const }
+          : {
+              action:
+                parsed.tool === 'get_climate'
+                  ? ('status' as const)
+                  : ('off' as const),
+              device: (parsed.input as { device: string }).device,
+            };
+      envelope = publicEnvelopeSchema.parse(
+        await callRemoteCommand({ ...remoteOptions, command }),
+      );
+    }
   } catch (error) {
-    envelope = { ok: false, error: { code: publicErrorCode(error) } };
+    if (error instanceof LoginRequiredError) {
+      envelope = { ok: false, error: { code: 'access_denied' } };
+      stderr(
+        'Login required. Run switchbot-ai login --server https://WORKER/mcp.\n',
+      );
+    } else {
+      envelope = { ok: false, error: { code: publicErrorCode(error) } };
+      if (error instanceof RemoteRevocationUnconfirmedError)
+        stderr(
+          'Remote revocation unconfirmed; local credentials retained. Retry logout.\n',
+        );
+    }
   }
   if (json) stdout(`${JSON.stringify(envelope)}\n`);
   else stderr(`${formatHuman(envelope)}\n`);

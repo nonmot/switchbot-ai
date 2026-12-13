@@ -5,6 +5,18 @@ import { AppError } from '@switchbot-ai/core';
 
 /** Reads only owner-private regular files; no auto-creation or permission repair. */
 export async function readPrivateJson(filePath: string): Promise<unknown> {
+  return readJson(filePath, true);
+}
+
+/** Public connection configuration contains only a URL, never credentials. */
+export async function readPublicJson(filePath: string): Promise<unknown> {
+  return readJson(filePath, false);
+}
+
+async function readJson(
+  filePath: string,
+  privateOnly: boolean,
+): Promise<unknown> {
   if (
     (process.platform !== 'darwin' && process.platform !== 'linux') ||
     !process.getuid
@@ -17,7 +29,9 @@ export async function readPrivateJson(filePath: string): Promise<unknown> {
     if (
       !directory.isDirectory() ||
       directory.isSymbolicLink() ||
-      (directory.mode & 0o777) !== 0o700 ||
+      (privateOnly
+        ? (directory.mode & 0o777) !== 0o700
+        : (directory.mode & 0o022) !== 0) ||
       directory.uid !== process.getuid()
     )
       throw new AppError('configuration_error');
@@ -29,7 +43,10 @@ export async function readPrivateJson(filePath: string): Promise<unknown> {
     const maxBytes = 65_536;
     if (
       !info.isFile() ||
-      (info.mode & 0o777) !== 0o600 ||
+      (privateOnly
+        ? (info.mode & 0o777) !== 0o600
+        : (info.mode & 0o022) !== 0) ||
+      info.nlink !== 1 ||
       info.uid !== process.getuid() ||
       info.size > maxBytes
     )

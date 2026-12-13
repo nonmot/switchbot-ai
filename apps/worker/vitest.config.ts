@@ -10,6 +10,27 @@ export default defineConfig({
       },
       remoteBindings: false,
       miniflare: {
+        bindings: {
+          GOOGLE_CLIENT_ID: 'google-client',
+          GOOGLE_CLIENT_SECRET: 'google-secret',
+          OWNER_ISSUER: 'https://accounts.google.com',
+          OWNER_SUB: 'owner-sub',
+          SWITCHBOT_TOKEN: 'dummy-token',
+          SWITCHBOT_SECRET: 'dummy-secret',
+          ALLOWED_ORIGINS: '["https://client.invalid"]',
+          DEVICE_CONFIG: JSON.stringify({
+            devices: [
+              { kind: 'hub3', alias: 'climate', deviceId: 'PRIVATE_HUB' },
+              {
+                kind: 'ir-light',
+                alias: 'light',
+                deviceId: 'PRIVATE_IR',
+                hubAlias: 'climate',
+                dedicatedOffConfirmed: true,
+              },
+            ],
+          }),
+        },
         outboundService() {
           throw new Error('Unmocked external fetch is forbidden by Miniflare');
         },
@@ -20,6 +41,9 @@ export default defineConfig({
     alias: {
       '@switchbot-ai/contracts': fileURLToPath(
         new URL('../../packages/contracts/src/index.ts', import.meta.url),
+      ),
+      '@switchbot-ai/switchbot': fileURLToPath(
+        new URL('../../packages/switchbot/src/index.ts', import.meta.url),
       ),
       '@switchbot-ai/core': fileURLToPath(
         new URL('../../packages/core/src/index.ts', import.meta.url),

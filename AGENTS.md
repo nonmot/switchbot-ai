@@ -16,7 +16,7 @@ npm workspacesの配置:
 
 ## ビルド・テスト・開発コマンド
 
-Node.js 24 LTSを使用する。以下のコマンドはTODOのP1で整備する。実行結果は実装・検証記録を参照する。
+Node.js 24 LTSを使用する。以下のコマンドはTODOのP1で整備済み。実行結果は実装・検証記録を参照する。
 
 - `npm ci`: lockfileに固定した依存をインストールする。
 - `npm run lint` / `npm run format:check`: ESLint・Prettierで検査する。整形は`npm run format`。
@@ -34,11 +34,11 @@ TypeScriptのstrict・ES Modules・スペース2個のインデント・Prettier
 
 Vitestと`*.test.ts`を使用し、Workers用テストプロジェクトを分ける。署名の固定ベクター、認可失敗、APIエラー、操作結果が不明な場合を検証する。外部サービスはモック化し、CIやフックで実機を操作しない。カバレッジはレビューの参考とし、数値の下限は設けていない。
 
-Husky・lint-stagedでステージ済みファイルのlint・formatを行い、コード変更時は単体テストも実行する計画。GitHub Actionsでは全体の検査・結合テスト・ビルドを再実行する。
+Husky・lint-stagedでステージ済みファイルのlint・formatを行い、コード変更時は単体テストも実行する。GitHub Actionsでは全体の検査・結合テスト・ビルドを再実行する。
 
 ## コミット・プルリクエスト
 
-Gitのコミット履歴はまだない。件名は`Add SwitchBot signature validation`のように、変更内容を簡潔な命令形で書く。PRには動作の変更、関連TODO ID・Issue、検証結果を記載し、関連文書も更新する。モックでの結果と実機検証は区別する。
+件名は`Add SwitchBot signature validation`のように、変更内容を簡潔な命令形で書く。PRには動作の変更、関連TODO ID・Issue、検証結果を記載し、関連文書も更新する。モックでの結果と実機検証は区別する。
 
 開発タスクの完了条件は、変更に必要な検証とサブエージェントによるレビューを終え、指摘に対応し、リモートにブランチをpushしてPRを作成し、最新コミットに対する必須CIの成功を確認すること。完了報告にはPRのURL・検証結果・CI結果・残る制約を記載する。PR作成やCI確認ができない場合は阻害要因を報告し、タスクを完了扱いにしない。
 
@@ -46,7 +46,7 @@ Gitのコミット履歴はまだない。件名は`Add SwitchBot signature vali
 
 ## セキュリティ・設定
 
-利用者ごとに独立してデプロイする。SwitchBot資格情報はWorkers Secrets、OAuth状態はKVに保存する。資格情報・機器ID・トークンキャッシュをコミットしない。API受付を実機状態の確認とみなさず、タイムアウトした操作を自動再送しない。
+利用者ごとに独立してデプロイする。SwitchBot資格情報はWorkers Secrets、OAuth状態はKV互換アダプターを介して認証専用SQLite Durable Objectに保存し、要求全体を直列化する（P1調査による保存先の再選定）。資格情報・機器ID・トークンキャッシュをコミットしない。API受付を実機状態の確認とみなさず、タイムアウトした操作を自動再送しない。
 
 ## エージェント向け指示
 

@@ -1,0 +1,18 @@
+{
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "^(startup|resume|clear|compact|fork)$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "cat \"$(git rev-parse --show-toplevel)/.agents/skills/i-have-adhd/SKILL.md\"",
+            "timeout": 5,
+            "statusMessage": "Loading i-have-adhd for this project",
+            "additionalContextLimit": 16000
+          }
+        ]
+      }
+    ]
+  }
+}

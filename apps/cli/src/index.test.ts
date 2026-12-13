@@ -125,12 +125,13 @@ describe('explicit direct CLI parsing', () => {
         json: true,
       },
     );
-    expect(parseArgs(['list_devices', '--direct']).input).toEqual({});
+    expect(parseArgs(['list_devices', '--direct'])).toMatchObject({
+      input: {},
+    });
   });
   it.each(
     [
       [],
-      ['list_devices'],
       ['--direct', 'raw_command', 'light'],
       ['--direct', 'get_climate'],
       ['--direct', 'get_climate', 'two names'],
@@ -145,20 +146,28 @@ describe('explicit direct CLI parsing', () => {
   )('rejects unsupported/ambiguous arguments $args', ({ args }) =>
     expect(() => parseArgs(args)).toThrow('invalid_input'),
   );
-  it('does not read private files or call fetch without explicit direct mode', async () => {
+  it('requires a remote server/config and never falls back to direct credentials', async () => {
     const fetcher = vi.fn<typeof fetch>();
     let output = '';
     expect(
-      await runCli(['list_devices', '--json'], {
-        stdout: (text) => {
-          output += text;
+      await runCli(
+        [
+          'list_devices',
+          '--config',
+          '/nonexistent-switchbot-test/connection.json',
+          '--json',
+        ],
+        {
+          stdout: (text) => {
+            output += text;
+          },
+          clientOptions: { fetch: fetcher },
         },
-        clientOptions: { fetch: fetcher },
-      }),
+      ),
     ).toBe(2);
     expect(JSON.parse(output)).toEqual({
       ok: false,
-      error: { code: 'invalid_input' },
+      error: { code: 'configuration_error' },
     });
     expect(fetcher).not.toHaveBeenCalled();
   });

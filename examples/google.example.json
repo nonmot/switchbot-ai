@@ -1,0 +1,5 @@
+{
+  "clientId": "EXAMPLE_GOOGLE_CLIENT_ID.apps.googleusercontent.com",
+  "clientSecret": "EXAMPLE_GOOGLE_CLIENT_SECRET_REPLACE_LOCALLY",
+  "loopbackPort": 42813
+}

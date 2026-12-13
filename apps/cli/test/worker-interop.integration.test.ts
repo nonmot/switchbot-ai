@@ -1,0 +1,456 @@
+import { afterEach, expect, it, vi } from 'vitest';
+import { build } from 'esbuild';
+import { unstable_readConfig } from 'wrangler';
+import {
+  Miniflare,
+  Response as LocalResponse,
+  convertV4MiniflareOptions,
+} from 'miniflare';
+import { exportJWK, generateKeyPair, SignJWT } from 'jose';
+import { createHash } from 'node:crypto';
+import { rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
+import { CliOAuth } from '../src/oauth-client.js';
+import { callRemoteCommand } from '../src/remote.js';
+import {
+  issuer,
+  resource,
+  loopbackRequest,
+  temporaryDirectory,
+} from '../src/test-helpers.js';
+
+afterEach(() => vi.unstubAllGlobals());
+
+it('logs in through real Worker consent/Google/loopback, preserves OFF results, and revokes only the current CLI grant', async () => {
+  // This project has no unit hooks. Node and Worker egress each have an independent deny-by-default boundary.
+  const directNodeEgress: string[] = [];
+  vi.stubGlobal('fetch', async (input: string | URL | Request) => {
+    const url = new URL(input instanceof Request ? input.url : String(input));
+    directNodeEgress.push(url.origin + url.pathname);
+    throw new Error('Unexpected direct Node fetch');
+  });
+  // Whitelist runtime compatibility settings only; bindings and outbound mocks stay explicit below.
+  const {
+    compatibility_date: compatibilityDate,
+    compatibility_flags: compatibilityFlags,
+  } = unstable_readConfig(
+    {
+      config: fileURLToPath(
+        new URL('../../worker/wrangler.jsonc', import.meta.url),
+      ),
+      env: 'production',
+    },
+    { hideWarnings: true },
+  );
+  if (!compatibilityDate)
+    throw new Error('Production Worker compatibility_date is required');
+  const bundle = await build({
+    entryPoints: [
+      fileURLToPath(new URL('../../worker/src/index.ts', import.meta.url)),
+    ],
+    bundle: true,
+    write: false,
+    format: 'esm',
+    platform: 'browser',
+    target: 'es2023',
+    external: ['cloudflare:*'],
+    logLevel: 'silent',
+    alias: Object.fromEntries(
+      ['contracts', 'core', 'switchbot'].map((name) => [
+        `@switchbot-ai/${name}`,
+        fileURLToPath(
+          new URL(`../../../packages/${name}/src/index.ts`, import.meta.url),
+        ),
+      ]),
+    ),
+  });
+  const key = await generateKeyPair('RS256');
+  const jwk = {
+    ...(await exportJWK(key.publicKey)),
+    kid: 'google-fixture',
+    alg: 'RS256',
+  };
+  const pendingGoogle = new Map<string, { nonce: string; challenge: string }>();
+  const unknownEgress: string[] = [];
+  let googleCodeSequence = 0;
+  let commandCount = 0;
+  let commandResult: 'accepted' | 'malformed' = 'accepted';
+  const googleCalls: string[] = [];
+  const switchbot = (body: unknown) =>
+    new LocalResponse(
+      JSON.stringify({ statusCode: 100, message: 'success', body }),
+      { headers: { 'Content-Type': 'application/json' } },
+    );
+  const worker = new Miniflare(
+    convertV4MiniflareOptions({
+      name: 'cli-worker-interop',
+      modules: true,
+      script: bundle.outputFiles[0]!.text,
+      compatibilityDate,
+      compatibilityFlags,
+      durableObjects: {
+        AUTHORITY: { className: 'AuthAuthority', useSQLite: true },
+      },
+      telemetry: { enabled: false },
+      bindings: {
+        PUBLIC_ORIGIN: issuer,
+        SERVICE_STAGE: 'test',
+        ALLOWED_ORIGINS: '[]',
+        REVOKED_CLIENT_IDS: '[]',
+        OWNER_ISSUER: 'https://accounts.google.com',
+        OWNER_SUB: 'fixture-owner',
+        GOOGLE_CLIENT_ID: 'fixture-google',
+        GOOGLE_CLIENT_SECRET: 'fixture-google-secret',
+        SWITCHBOT_TOKEN: 'fixture-switchbot-token',
+        SWITCHBOT_SECRET: 'fixture-switchbot-secret',
+        DEVICE_CONFIG: JSON.stringify({
+          devices: [
+            { kind: 'hub3', alias: 'climate', deviceId: 'fixture-hub' },
+            {
+              kind: 'ir-light',
+              alias: 'lamp',
+              deviceId: 'fixture-light',
+              hubAlias: 'climate',
+              dedicatedOffConfirmed: true,
+            },
+          ],
+        }),
+      },
+      outboundService: async (request) => {
+        const url = new URL(request.url);
+        if (
+          request.url === 'https://oauth2.googleapis.com/token' &&
+          request.method === 'POST'
+        ) {
+          googleCalls.push('token');
+          const form = new URLSearchParams(await request.text());
+          const code = form.get('code')!;
+          const transaction = pendingGoogle.get(code);
+          expect(transaction).toBeDefined();
+          pendingGoogle.delete(code);
+          expect(form.get('client_id')).toBe('fixture-google');
+          expect(form.get('client_secret')).toBe('fixture-google-secret');
+          expect(form.get('redirect_uri')).toBe(`${issuer}/callback`);
+          expect(form.get('grant_type')).toBe('authorization_code');
+          expect(
+            createHash('sha256')
+              .update(form.get('code_verifier')!)
+              .digest('base64url'),
+          ).toBe(transaction!.challenge);
+          const idToken = await new SignJWT({
+            nonce: transaction!.nonce,
+            azp: 'fixture-google',
+          })
+            .setProtectedHeader({ alg: 'RS256', kid: 'google-fixture' })
+            .setIssuer('https://accounts.google.com')
+            .setSubject('fixture-owner')
+            .setAudience('fixture-google')
+            .setIssuedAt()
+            .setExpirationTime('5m')
+            .sign(key.privateKey);
+          return new LocalResponse(
+            JSON.stringify({
+              id_token: idToken,
+              access_token: 'discard-google-token',
+              token_type: 'Bearer',
+            }),
+            { headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+        if (
+          request.url === 'https://www.googleapis.com/oauth2/v3/certs' &&
+          request.method === 'GET'
+        ) {
+          googleCalls.push('jwks');
+          return new LocalResponse(JSON.stringify({ keys: [jwk] }), {
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        if (
+          url.origin === 'https://api.switch-bot.com' &&
+          url.pathname === '/v1.1/devices' &&
+          request.method === 'GET'
+        ) {
+          return switchbot({
+            deviceList: [
+              {
+                deviceId: 'fixture-hub',
+                deviceType: 'Hub 3',
+                deviceName: 'fixture-private',
+              },
+            ],
+            infraredRemoteList: [
+              {
+                deviceId: 'fixture-light',
+                remoteType: 'Light',
+                hubDeviceId: 'fixture-hub',
+                deviceName: 'fixture-private',
+              },
+            ],
+          });
+        }
+        if (
+          url.origin === 'https://api.switch-bot.com' &&
+          url.pathname === '/v1.1/devices/fixture-light/commands' &&
+          request.method === 'POST'
+        ) {
+          commandCount++;
+          expect(await request.json()).toEqual({
+            command: 'turnOff',
+            parameter: 'default',
+            commandType: 'command',
+          });
+          return commandResult === 'accepted'
+            ? switchbot({})
+            : new LocalResponse('invalid JSON after command dispatch');
+        }
+        unknownEgress.push(`${request.method} ${url.origin}${url.pathname}`);
+        throw new Error('Unmocked external Worker fetch is forbidden');
+      },
+    }),
+  );
+  const directory = await temporaryDirectory('sb-cli-worker-interop-');
+  const advertisedScopes: string[][] = [];
+  const issuedScopes: string[] = [];
+  const registrationScopes: string[] = [];
+  const protocolMethods: string[] = [];
+  const dispatch: typeof fetch = async (input, init) => {
+    const url = new URL(input instanceof Request ? input.url : String(input));
+    expect(url.origin).toBe(issuer);
+    const body =
+      init?.body instanceof URLSearchParams
+        ? init.body.toString()
+        : typeof init?.body === 'string'
+          ? init.body
+          : undefined;
+    if (url.pathname === '/oauth/register')
+      registrationScopes.push((JSON.parse(body!) as { scope: string }).scope);
+    if (url.pathname === '/mcp' && body) {
+      const message = JSON.parse(body) as { method?: string };
+      if (message.method) protocolMethods.push(message.method);
+    }
+    // HTTP redirect traversal is always explicit in the simulated browser; CLI redirects are errors.
+    const requestHeaders: Record<string, string> = {};
+    new Headers(init?.headers).forEach((value, name) => {
+      requestHeaders[name] = value;
+    });
+    const response = await worker.dispatchFetch(url.href, {
+      ...(init?.method ? { method: init.method } : {}),
+      headers: requestHeaders,
+      ...(body === undefined ? {} : { body }),
+      redirect: 'manual',
+    });
+    const headers = new Headers();
+    response.headers.forEach((value, name) => {
+      if (name !== 'set-cookie') headers.append(name, value);
+    });
+    for (const cookie of response.headers.getSetCookie())
+      headers.append('set-cookie', cookie);
+    const bytes = await response.arrayBuffer();
+    const result = new Response(
+      [204, 205, 304].includes(response.status) ? null : bytes,
+      { status: response.status, headers },
+    );
+    if (url.pathname.includes('oauth-protected-resource') && response.ok)
+      advertisedScopes.push(
+        ((await result.clone().json()) as { scopes_supported: string[] })
+          .scopes_supported,
+      );
+    if (
+      url.pathname === '/oauth/token' &&
+      response.ok &&
+      result.headers.get('content-type')?.includes('application/json')
+    ) {
+      const tokens = (await result.clone().json()) as { scope?: string };
+      if (tokens.scope) issuedScopes.push(tokens.scope);
+    }
+    return result;
+  };
+  const network: typeof fetch = async (input, init) => {
+    expect(init?.redirect).toBe('error');
+    return dispatch(input, init);
+  };
+  async function browser(authorization: URL): Promise<void> {
+    const cookies = new Map<string, string>();
+    async function visit(url: string | URL, init: RequestInit = {}) {
+      const headers = new Headers(init.headers);
+      if (cookies.size)
+        headers.set(
+          'Cookie',
+          [...cookies].map(([name, value]) => `${name}=${value}`).join('; '),
+        );
+      const response = await dispatch(url, {
+        ...init,
+        headers,
+        redirect: 'manual',
+      });
+      for (const cookie of response.headers.getSetCookie()) {
+        const pair = cookie.split(';')[0]!;
+        const equals = pair.indexOf('=');
+        if (/max-age=0/i.test(cookie)) cookies.delete(pair.slice(0, equals));
+        else cookies.set(pair.slice(0, equals), pair.slice(equals + 1));
+      }
+      return response;
+    }
+    expect(authorization.searchParams.get('scope')).toBe(
+      'devices:read devices:control',
+    );
+    const consent = await visit(authorization);
+    expect(consent.status).toBe(200);
+    const html = await consent.text();
+    const handle = /name="handle" value="([^"]+)"/.exec(html)?.[1];
+    expect(handle).toBeTruthy();
+    expect(html).toContain('devices:control');
+    const approved = await visit(`${issuer}/authorize`, {
+      method: 'POST',
+      headers: {
+        Origin: issuer,
+        'Content-Type': 'application/x-www-form-urlencoded',
+      },
+      body: new URLSearchParams({ handle: handle!, decision: 'approve' }),
+    });
+    expect(approved.status).toBe(302);
+    const google = new URL(approved.headers.get('Location')!);
+    expect(google.origin + google.pathname).toBe(
+      'https://accounts.google.com/o/oauth2/v2/auth',
+    );
+    expect(google.searchParams.get('scope')).toBe('openid email');
+    expect(google.searchParams.has('access_type')).toBe(false);
+    const code = `fixture-google-code-${++googleCodeSequence}`;
+    pendingGoogle.set(code, {
+      nonce: google.searchParams.get('nonce')!,
+      challenge: google.searchParams.get('code_challenge')!,
+    });
+    const callback = new URL(`${issuer}/callback`);
+    callback.searchParams.set('code', code);
+    callback.searchParams.set('state', google.searchParams.get('state')!);
+    const completed = await visit(callback);
+    expect(
+      completed.status,
+      JSON.stringify({
+        googleCalls,
+        directNodeEgress,
+        unknownEgress,
+        error:
+          completed.status >= 400 ? await completed.clone().text() : undefined,
+      }),
+    ).toBe(302);
+    const loopback = new URL(completed.headers.get('Location')!);
+    expect(loopback.origin + loopback.pathname).toBe(
+      authorization.searchParams.get('redirect_uri'),
+    );
+    expect(loopback.searchParams.get('state')).toBe(
+      authorization.searchParams.get('state'),
+    );
+    expect((await loopbackRequest(loopback)).status).toBe(200);
+  }
+  try {
+    const first = new CliOAuth({
+      serverUrl: resource,
+      cacheDirectory: join(directory, 'cli'),
+      fetch: network,
+    });
+    const second = new CliOAuth({
+      serverUrl: resource,
+      cacheDirectory: join(directory, 'ai-client'),
+      fetch: network,
+    });
+    await first.login(browser);
+    await second.login(browser);
+    expect(registrationScopes).toEqual([
+      'devices:read devices:control',
+      'devices:read devices:control',
+    ]);
+    expect(advertisedScopes).toContainEqual([
+      'devices:read',
+      'devices:control',
+    ]);
+    expect(issuedScopes).toHaveLength(2);
+    expect(
+      issuedScopes.every((scope) =>
+        scope.split(' ').includes('devices:control'),
+      ),
+    ).toBe(true);
+    const firstInfo = (await first.store.client())!;
+    const secondInfo = (await second.store.client())!;
+    expect(firstInfo.client_id).not.toBe(secondInfo.client_id);
+    const command = { action: 'off' as const, device: 'lamp' };
+    const options = {
+      serverUrl: resource,
+      cacheDirectory: first.store.root,
+      fetch: network,
+      command,
+    };
+    expect(await callRemoteCommand(options)).toMatchObject({
+      ok: true,
+      result: {
+        status: 'accepted',
+        commandAccepted: true,
+        actualState: 'unknown',
+        stateVerified: false,
+      },
+    });
+    expect(commandCount).toBe(1);
+    commandResult = 'malformed';
+    expect(await callRemoteCommand(options)).toMatchObject({
+      ok: true,
+      result: {
+        status: 'unknown',
+        commandAccepted: null,
+        actualState: 'unknown',
+        stateVerified: false,
+      },
+    });
+    expect(commandCount).toBe(2);
+    const revokedAccess = (await first.store.tokens(firstInfo.client_id))!
+      .access_token;
+    await first.logout();
+    expect(await first.store.tokens(firstInfo.client_id)).toBeUndefined();
+    const revoked = new Client({ name: 'revoked-check', version: '1' });
+    try {
+      await expect(
+        revoked.connect(
+          new StreamableHTTPClientTransport(new URL(resource), {
+            fetch: network,
+            requestInit: {
+              headers: { Authorization: `Bearer ${revokedAccess}` },
+              redirect: 'error',
+            },
+            reconnectionOptions: {
+              maxRetries: 0,
+              initialReconnectionDelay: 1,
+              maxReconnectionDelay: 1,
+              reconnectionDelayGrowFactor: 1,
+            },
+          }),
+        ),
+      ).rejects.toThrow();
+    } finally {
+      await revoked.close();
+    }
+    commandResult = 'accepted';
+    expect(
+      await callRemoteCommand({
+        ...options,
+        cacheDirectory: second.store.root,
+      }),
+    ).toMatchObject({
+      ok: true,
+      result: { status: 'accepted', commandAccepted: true },
+    });
+    expect(commandCount).toBe(3);
+    expect(
+      protocolMethods.filter((method) => method === 'tools/call'),
+    ).toHaveLength(3);
+    expect(googleCalls).toEqual(['token', 'jwks', 'token', 'jwks']);
+    expect(unknownEgress).toEqual([]);
+    expect(directNodeEgress).toEqual([]);
+    expect(pendingGoogle.size).toBe(0);
+  } finally {
+    await worker.dispose();
+    await rm(directory, { recursive: true, force: true });
+  }
+});

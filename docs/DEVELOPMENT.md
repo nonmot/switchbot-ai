@@ -11,6 +11,8 @@ npm run check
 
 `npm ci` のprepareでHuskyを有効にする。`npm run check` はformat・lint・型・単体／Workers試験・ビルドを検査し、WorkerはWranglerのdry-runだけを行う。自動修正は `npm run format` と `npm run lint:fix`。単独実行の一覧は[TODOのnpm scripts](TODO.md#npm-scripts)を参照。
 
+P3の `npm run test:integration` は、Workersテストプロジェクトと、Node CLIからMiniflare上の実Workerへ接続するプロジェクトの両方を実行する。個別には `npm run test:integration:worker` と `npm run test:integration:cli`。後者もGoogle・SwitchBotへの外部通信は明示的なモックのみで、通常の単体テスト・pre-commitには含めない。
+
 共通パッケージは `contracts` → `core` → `switchbot` の順にビルドし、その後CLIとWorkerをビルドする。公開パッケージ境界はビルド済みの `dist` を参照する。単体テストはソースを参照し、未ステージの修正や古いビルド結果がステージ済みコードの不具合を隠さないようにする。
 
 pre-commitはステージ済みファイルをlint・formatし、コード・依存・テスト設定変更では単体テストを実行する。未選択の変更は退避・復元する。フックの制御設定に未ステージの編集がある場合は、意図した設定をステージするか、その編集を別に保存してから再実行する。フックの退避・部分ステージ・失敗時復元と、各品質ゲートの異常検出は `npm run test:tooling` で一時リポジトリを使って確認する。

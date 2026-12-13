@@ -17,8 +17,17 @@ export default defineConfig({
   },
   test: {
     environment: 'node',
-    include: ['packages/**/*.test.ts', 'apps/cli/**/*.test.ts'],
-    exclude: ['apps/worker/**', '**/node_modules/**', '**/dist/**'],
+    include: [
+      'packages/**/*.test.ts',
+      'apps/cli/**/*.test.ts',
+      'scripts/**/*.test.ts',
+    ],
+    exclude: [
+      'apps/worker/**',
+      '**/node_modules/**',
+      '**/dist/**',
+      '**/*.integration.test.ts',
+    ],
     setupFiles: ['./scripts/unit-setup.ts'],
     coverage: {
       provider: 'v8',

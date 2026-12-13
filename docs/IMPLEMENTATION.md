@@ -1,12 +1,12 @@
 # P1〜P3 実装・検証記録
 
-確認日: 2026-12-13（日本時間）。P1基盤のローカル検証と独立レビューを完了し、PR・CIを確認中。タスクの正本は[TODO.md](TODO.md)。
+確認日: 2026-12-13（日本時間）。P1基盤のローカル検証・独立レビュー・PR最新CIが成功。P2を実装中。タスクの正本は[TODO.md](TODO.md)。
 
 ## 提出先と担当
 
 - 本人が既存の `origin`（`nonmot/switchbot-ai`）、現在の公開範囲、`main` を承認。GitHub APIで公開リポジトリ・ADMIN権限を確認した。
 - 既存リモートに参照がないことを `git ls-remote origin` で確認後、ローカルの文書履歴を保持して `main` をpushした。pushの秘密値検査は成功。比較先は `1b38afc466317f5782c43f6083caf14e104890fc`。
-- stacked PRの順序は `main` → `p1-foundation` → `p2-direct-cli` → `p3-auth-mcp-cli`。PR URLと最新CIは作成後に記録する。
+- stacked PRの順序は `main` → `p1-foundation` → `p2-direct-cli` → `p3-auth-mcp-cli`。[P1 PR #1](https://github.com/nonmot/switchbot-ai/pull/1)を作成済み。後続PRは作成後に追記する。
 - Herdrの実プロセスとこの会話の親プロセスを照合し、確認したworkspace内で計画・実装・独立レビューの担当を別ペインで起動した。Codexは `--no-daemon` を使用。
 
 ## 本人環境の確認状況
@@ -28,7 +28,15 @@ P1でクリーンな `npm ci` と `npm run check` が終了コード0。Node単�
 
 固定した主要依存はHono 4.13.26、MCP SDK 1.32.2、OAuth Provider 1.4.2、Zod 4.6.7、jose 6.3.1、Wrangler 4.173.1、Workers Vitest plugin 1.11.3、Vitest 4.1.12、TypeScript 5.9.3。`compatibility_date` は2026-12-08。SDK公式の `CfWorkerJsonSchemaValidator` と `@cfworker/json-schema` 4.1.8を使い、`nodejs_compat`・unsafe-evalなしでWorkers試験とビルドを通した。OAuth発行はP1で閉じ、認証付き本機能の証明はP3へ残す。
 
-PRの最新コミットに対するCIは、PR作成後に確認して追記する。ローカル成功だけでTODOのPR完了条件を満たしたとは扱わない。
+[P1 PR #1](https://github.com/nonmot/switchbot-ai/pull/1)のhead `80f3df4da566b183b196f9d73350bd03b87baa90` に対する[CI run](https://github.com/nonmot/switchbot-ai/actions/runs/49113413080)でquality・test・build・ciの全4ジョブが成功。主担当がGitHub APIでhead SHAと各結果を照合した。追加で一時領域のVitestに意図的な失敗を入れ、実際のVitest 4.1.12が終了コード1で検出することも確認した。P1-01・P1-02の本人環境と、P1-03のGoogle設定・認証手順の詳細化は引き続き未完了。
+
+## P2のローカル検証
+
+`npm run check` が終了コード0。Node単体153件、Workers結合5件、tooling回帰6件が成功した。署名はPythonの独立計算による固定ベクターと一致。許可失敗時の通信未実施、毎回の一覧照合、HTTP/APIエラー、本文読取を含む期限、壊れた応答・切断・受付不明、CLIのJSON／表示／終了コード、macOSでの秘密値ファイル権限をモックで検証した。coverageは参考値で、閾値を設けていない。
+
+独立レビューの2件（任意objectをIR受付成功としていた点、Content-Lengthによる早期拒否時の本文解放）を修正。公式に確認できる空 `body:{}` だけを受付成功にし、不正・内側の拒否・機器不一致を含む未知の形式はunknownとして保持する。本文は早期拒否でも解放し、期限切れを含め再送しない。回帰試験を追加し、再レビューで未解消の指摘なし。主担当の追加確認で未知ツール名の拒否・明示的オフライン状態・送信前失敗の型も修正した。
+
+主担当がクリーンな `npm ci`、CLI binの生成、資格情報なしの引数拒否（終了コード2）も確認した。実機・SwitchBot資格情報は使っていない。P2-05は未実施で、実機の受付・状態・専用OFFを確認済みとは扱わない。P2-01〜P2-04のPR・最新CIは作成後に追記する。
 
 ## P1の一次資料確認
 

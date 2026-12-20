@@ -24,6 +24,7 @@ import {
   secureResponse,
   sha256,
   validateOrigin,
+  type SecureResponseOptions,
 } from './security.js';
 
 export class AuthAuthority extends DurableObject<Env> {
@@ -237,6 +238,7 @@ export class AuthAuthority extends DurableObject<Env> {
               this.ctx.waitUntil(promise),
           } as unknown as ExecutionContext;
           let response: Response;
+          const securityOptions: SecureResponseOptions = {};
           if (
             path.startsWith('/mcp') ||
             path.startsWith('/.well-known/oauth-protected-resource')
@@ -262,6 +264,20 @@ export class AuthAuthority extends DurableObject<Env> {
               requestEnv,
               providerContext,
             );
+            if (
+              request.method === 'GET' &&
+              path === '/authorize' &&
+              response.status === 200 &&
+              response.headers
+                .get('Content-Type')
+                ?.split(';')[0]
+                ?.trim()
+                .toLowerCase() === 'text/html'
+            ) {
+              // A no-referrer document makes a native form POST send Origin: null.
+              // Keep the exact POST Origin check and permit only this consent document.
+              securityOptions.referrerPolicy = 'same-origin';
+            }
           } else
             response = await provider.fetch(
               request,
@@ -293,7 +309,7 @@ export class AuthAuthority extends DurableObject<Env> {
             }
           }
           await this.maintain();
-          return secureResponse(response);
+          return secureResponse(response, securityOptions);
         } catch (error) {
           return error instanceof RequestError
             ? errorResponse(error.status, error.code)

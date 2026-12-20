@@ -17,6 +17,7 @@ import { CliOAuth } from '../src/oauth-client.js';
 import { runCli } from '../src/index.js';
 import { publicEnvelopeSchema } from '@switchbot-ai/contracts';
 import { callRemoteCommand } from '../src/remote.js';
+import { modelConsentForm } from '../../../scripts/consent-form-model.js';
 import {
   issuer,
   resource,
@@ -334,16 +335,20 @@ it.each([
       const consent = await visit(authorization);
       expect(consent.status).toBe(200);
       const html = await consent.text();
-      const handle = /name="handle" value="([^"]+)"/.exec(html)?.[1];
-      expect(handle).toBeTruthy();
+      // Policy-derived form model; this does not run a native browser.
+      const form = modelConsentForm(
+        authorization,
+        consent.headers.get('Referrer-Policy'),
+        html,
+      );
       expect(html).toContain('devices:control');
-      const approved = await visit(`${issuer}/authorize`, {
+      const approved = await visit(form.actionUrl, {
         method: 'POST',
         headers: {
-          Origin: issuer,
+          Origin: form.origin,
           'Content-Type': 'application/x-www-form-urlencoded',
         },
-        body: new URLSearchParams({ handle: handle!, decision: 'approve' }),
+        body: new URLSearchParams({ handle: form.handle, decision: 'approve' }),
       });
       expect(approved.status).toBe(302);
       const google = new URL(approved.headers.get('Location')!);

@@ -50,7 +50,10 @@ describe('Google browser identity and immutable authorization binding', () => {
     const otherBrowser = browser();
     const bad = await otherBrowser.request('/authorize', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded',
+        Origin: transaction.form.origin,
+      },
       body: new URLSearchParams({
         handle: transaction.handle,
         decision: 'approve',
@@ -61,7 +64,10 @@ describe('Google browser identity and immutable authorization binding', () => {
     expect(google.origin).toBe('https://accounts.google.com');
     const replay = await transaction.requestBrowser.request('/authorize', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded',
+        Origin: transaction.form.origin,
+      },
       body: new URLSearchParams({
         handle: transaction.handle,
         decision: 'approve',
@@ -91,7 +97,10 @@ describe('Google browser identity and immutable authorization binding', () => {
     const first = await consent(clientId);
     const injected = await first.requestBrowser.request('/authorize', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded',
+        Origin: first.form.origin,
+      },
       body: new URLSearchParams({
         handle: first.handle,
         decision: 'approve',
@@ -579,7 +588,10 @@ it.each(['client_id', 'redirect_uri', 'scope', 'resource', 'code_challenge'])(
     };
     const response = await transaction.requestBrowser.request('/authorize', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded',
+        Origin: transaction.form.origin,
+      },
       body: new URLSearchParams({
         handle: transaction.handle,
         decision: 'approve',

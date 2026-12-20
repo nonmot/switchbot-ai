@@ -7,6 +7,7 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { CfWorkerJsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/cfworker-provider.js';
 import { GOOGLE_JWKS, GOOGLE_TOKEN, pkceChallenge } from '../src/security.js';
 import type { Env } from '../src/env.js';
+import { modelConsentForm } from '../../../scripts/consent-form-model.js';
 
 export const ORIGIN = 'https://switchbot-ai.invalid';
 export const RESOURCE = `${ORIGIN}/mcp`;
@@ -184,16 +185,14 @@ export function backend(hubKind: 'hub2' | 'hub3' = 'hub3') {
 }
 export function browser() {
   const cookies = new Map<string, string>();
-  async function request(path: string, init: RequestInit = {}) {
+  async function request(path: string | URL, init: RequestInit = {}) {
     const headers = new Headers(init.headers);
     if (cookies.size)
       headers.set(
         'Cookie',
         [...cookies].map(([key, value]) => `${key}=${value}`).join('; '),
       );
-    if (init.method === 'POST' && path.startsWith('/authorize'))
-      headers.set('Origin', ORIGIN);
-    const response = await SELF.fetch(`${ORIGIN}${path}`, {
+    const response = await SELF.fetch(new URL(path, ORIGIN).href, {
       ...init,
       headers,
       redirect: 'manual',
@@ -247,21 +246,36 @@ export async function consent(
   const html = await response.text();
   expect(response.status, html).toBe(200);
   expect(html).not.toContain('<script>untrusted');
-  const handle = /name="handle" value="([^"]+)"/.exec(html)?.[1];
-  expect(handle).toBeTruthy();
-  return { requestBrowser, handle: handle!, verifier, query };
+  const documentUrl = new URL(`/authorize?${query}`, ORIGIN);
+  const referrerPolicy = response.headers.get('Referrer-Policy');
+  const form = modelConsentForm(documentUrl, referrerPolicy, html);
+  return {
+    requestBrowser,
+    handle: form.handle,
+    verifier,
+    query,
+    form,
+    referrerPolicy,
+    response,
+  };
 }
 export async function approve(
   transaction: Awaited<ReturnType<typeof consent>>,
 ) {
-  const response = await transaction.requestBrowser.request('/authorize', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: new URLSearchParams({
-      handle: transaction.handle,
-      decision: 'approve',
-    }).toString(),
-  });
+  const response = await transaction.requestBrowser.request(
+    transaction.form.actionUrl,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded',
+        Origin: transaction.form.origin,
+      },
+      body: new URLSearchParams({
+        handle: transaction.handle,
+        decision: 'approve',
+      }).toString(),
+    },
+  );
   expect(response.status, await response.clone().text()).toBe(302);
   return new URL(response.headers.get('Location')!);
 }

@@ -78,3 +78,23 @@ Codex・ChatGPT・Muse・スマホの本人環境、既存AI契約の費用条�
 3. 対象と操作を本人が確認したうえで実機操作を試す。照明OFFは点灯中・消灯中の両方を確認し、API受付と実状態を分けて記録する。
 4. stagingのWorker・OAuth保存先・Secrets・Googleクライアントをproductionと分離して設定する。本人と別ユーザー、接続ごとの解除と再ログイン、コード再利用と同時更新を確認する。
 5. 無料プランのままCPU・要求・保存・ログ量を測定する。未達の条件を記録し、公開前に設計を再評価する。
+
+## pnpm移行（2026-12-20）
+
+Node.js 24.14.0を維持し、pnpm 10.34.9を `engines.pnpm` と `packageManager` に固定した。`package.json` のworkspacesを `pnpm-workspace.yaml` に移し、既存の `package-lock.json` を `pnpm --config.link-workspace-packages=true import` で取り込んでから内部依存を `workspace:*` に変更し、lockfileを再整合した。以後の固定解決は `pnpm-lock.yaml` を使い、npm lockfileは削除した。
+
+保存済みnpm lock基準（401配置レコード）とpnpm lockの外部依存を名前・版・integrityで照合した結果、両方とも一意の名前／版は392件、追加0・削除0・integrity差分0だった。既存の外部直接依存の指定版もすべて維持した。rootのProvider検証scriptが直接解決する `@cloudflare/workers-oauth-provider@1.4.2` をrootの開発依存に宣言し、CLIテストが直接importする `zod@4.6.7` をCLIの開発依存に宣言した。後者は従来の未宣言hoistによる4.6.6参照を、既存workspaceと同じ4.6.7へ明示する修正である。root toolingにjoseの直接importはなく、CLI／Workerが既存の6.3.1を宣言しているためrootへの追加は不要だった。
+
+依存のビルド許可は `esbuild`・`workerd` に限定し、任意依存 `fsevents` のビルドだけを明示的に無効にした。包括的なhoistやscript無効化は追加していない。共通パッケージ→CLI→Workerのビルド順を維持し、再帰型検査はrootを除く5workspaceを対象にする。coverage引数はpnpmの直接転送へ変更した。SDKを使う実2プロセスのrefresh試験は、解決したSDKだけを一時fixtureへリンクし、node_modulesの階層探索への依存を除いた。JSONテストヘルパーには `Response` 戻り値型を付け、分離された依存配置での宣言型の可搬性を確保した。
+
+実装担当の `pnpm install --frozen-lockfile` は終了コード0で、依存postinstallはesbuild／workerdだけが実行された。`pnpm ignored-builds` は未承認による自動スキップなしと報告した。`pnpm run test:coverage:unit apps/cli/src/token-store.test.ts apps/cli/src/index.remote.test.ts apps/cli/src/remote.test.ts scripts/provider-storage.test.ts` は4ファイル39件成功し、coverage引数の転送も確認した。この試験はモックOAuth用の数値loopback socketを使うため、sandboxのbind制限外で実行した。Google・SwitchBot等の実サービスは使っていない。
+
+`pnpm run test:tooling` は12件成功した。従来の退避・部分ステージ・失敗時復元と品質ゲート異常検出に加え、lockfile／workspace設定／.npmrcだけのステージでも単体試験が走ること、これらの未ステージ・未追跡変更をpnpm起動前に拒否することを一時リポジトリで確認した。テストから依存のインストールやダウンロードは行わない。`pnpm run typecheck`、変更したJS／TSのESLint、`pnpm run format:check`、`git diff --check` も終了コード0だった。
+
+CIは既存のジョブ・Node版・checkout／setup-nodeの固定SHAを維持し、固定SHAのpnpm/action-setup v4（自動installなし）、pnpmストアキャッシュ、frozen installへ変更した。主担当がクリーンな一時checkoutで `pnpm install --frozen-lockfile` と `pnpm run check` を実行し、終了コード0を確認した（ローカルログ: `/tmp/switchbot-pnpm-clean-check.log`）。Node単体235件、Workers結合57件、CLI結合1件、tooling回帰12件に加え、coverage・format・lint・型検査・development／staging／productionの3環境のWrangler dry-runが成功した。この全体検査は以下のレビュー後修正前の結果である。独立レビューの指摘2点は後述のとおり修正・検証した。提出コミットのSHA、GitHub Actionsの結果・実行リンク、レビュー対応の提出情報は移行PR本文を参照する。従来のP1／P2／P3のnpm実行証跡とPREFLIGHTは保存した。
+
+### レビュー後の修正と検証
+
+一時tooling fixtureの `package.json` にrootから読み取った正確な `packageManager` をコピーし、Corepackが既定版を選択・ダウンロードしたり、自動pinでスナップショットを書き換えたりする原因を除いた。開発手順とAGENTSは既存のバージョン管理ツールによる固定版の準備を先に示し、CorepackはNode.js 24に同梱されず、別途導入済みの場合だけ使える選択肢と明記した。依存とlockfileは変更していない。
+
+レビュー後に `COREPACK_ENABLE_AUTO_PIN=1 pnpm run test:tooling` を実行し、12件すべて成功した（終了コード0）。変更した `scripts/tooling.test.mjs` のESLint、同script・AGENTS・DEVELOPMENT・この記録のPrettier検査、`git diff --check` も成功した。全体checkは上記の主担当によるクリーン検証と区別し、この修正後は影響するtoolingと静的検査だけを再実行した。lockfileのSHA-256は修正前後で `e90f02f00112ffc86e92ecbc3f389f647c4c4f516d6a58e2658608242830d9a9` のままである。

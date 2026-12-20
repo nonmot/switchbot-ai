@@ -1,6 +1,6 @@
-# npm and lint-staged read these files before lint-staged hides changes.
+# pnpm and lint-staged read these files before lint-staged hides changes.
 # Refuse unstaged control-file edits instead of testing a different configuration.
-for control_file in package.json lint-staged.config.js .husky/pre-commit .npmrc; do
+for control_file in package.json lint-staged.config.js .husky/pre-commit .npmrc pnpm-workspace.yaml pnpm-lock.yaml; do
   if ! git diff --quiet -- "$control_file"; then
     echo "pre-commit: stage or stash unstaged changes to $control_file" >&2
     exit 1
@@ -10,4 +10,4 @@ for control_file in package.json lint-staged.config.js .husky/pre-commit .npmrc;
     exit 1
   fi
 done
-npm run precommit
+pnpm run precommit

@@ -92,7 +92,7 @@
 
 ### 採用アーキテクチャ（検証前）
 
-TypeScript、Node.js 24 LTS、npm workspaces、標準fetch・Web Cryptoを採用し、CLIとWorkersで共通処理を使う。WorkersのHTTPルーティングと共通ミドルウェアにはHonoを採用する。MCPのプロトコル処理は公式TypeScript SDK、OAuthのプロトコル処理はOAuth Providerが担当する。MCPはステートレスなStreamable HTTPとし、通常のCLIもMCP経由で接続する。初期の実機検証には明示的な直接接続モードを用いる。
+TypeScript、Node.js 24 LTS、pnpm workspaces、標準fetch・Web Cryptoを採用し、CLIとWorkersで共通処理を使う。WorkersのHTTPルーティングと共通ミドルウェアにはHonoを採用する。MCPのプロトコル処理は公式TypeScript SDK、OAuthのプロトコル処理はOAuth Providerが担当する。MCPはステートレスなStreamable HTTPとし、通常のCLIもMCP経由で接続する。初期の実機検証には明示的な直接接続モードを用いる。
 
 本人確認はGoogleログイン（OIDC）、MCP向け認証はCloudflare OAuth Providerを採用し、P1調査で判明したKVの競合を避けるため、P3の認証状態をSQLite Durable Objectと要求直列化で管理する。AIのMCPクライアントと通常のCLIで同じログイン方式を使い、接続元ごとにMCP用トークンを発行する。SDKのWorkers互換性、OAuthの単回使用・失効・競合時の安全性、各導入者によるGoogle OAuthクライアント設定・公開条件、無料条件は実装前に検証する。詳細と通過条件は[設計記録](ARCHITECTURE.md)を参照。スマホ用Web画面・Muse別クライアントは、必要性と費用の確認まで保留する。
 

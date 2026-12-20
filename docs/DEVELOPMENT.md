@@ -1,23 +1,31 @@
 # 開発と品質チェック
 
-Node.js 24 LTSとnpm 11を使用する。固定版は `.node-version` と `package.json` を参照。秘密値は不要で、通常の検査で家電やGoogle・Cloudflareの実サービスを操作しない。
+Node.js 24 LTSとpnpm 10.34.9を使用する。固定版は `.node-version` と `package.json` を参照。秘密値は不要で、通常の検査で家電やGoogle・Cloudflareの実サービスを操作しない。
 
 ## ローカル
 
+既存のバージョン管理ツールでNode.js 24.14.0とpnpm 10.34.9を用意する。miseを利用済みなら `mise use -g pnpm@10.34.9` でpnpmを固定できる。Node.js 24にはCorepackが同梱されない。Corepackを別途インストール済みの場合だけ、リポジトリ直下で `corepack enable pnpm` と `corepack install` を実行する方法も使える。`node --version` が `v24.14.0`、`pnpm --version` が `10.34.9` であることを確認してから、次を実行する。
+
 ```sh
-npm ci
-npm run check
+pnpm install --frozen-lockfile
+pnpm run check
 ```
 
-`npm ci` のprepareでHuskyを有効にする。`npm run check` はformat・lint・型・単体／Workers試験・ビルドを検査し、WorkerはWranglerのdry-runだけを行う。自動修正は `npm run format` と `npm run lint:fix`。単独実行の一覧は[TODOのnpm scripts](TODO.md#npm-scripts)を参照。
+`pnpm install --frozen-lockfile` のprepareでHuskyを有効にする。`pnpm run check` はformat・lint・型・単体／Workers試験・ビルドを検査し、WorkerはWranglerのdry-runだけを行う。自動修正は `pnpm run format` と `pnpm run lint:fix`。単独実行の一覧は[TODOのpnpm scripts](TODO.md#pnpm-scripts)を参照。
 
-P3の `npm run test:integration` は、Workersテストプロジェクトと、Node CLIからMiniflare上の実Workerへ接続するプロジェクトの両方を実行する。個別には `npm run test:integration:worker` と `npm run test:integration:cli`。後者もGoogle・SwitchBotへの外部通信は明示的なモックのみで、通常の単体テスト・pre-commitには含めない。
+P3の `pnpm run test:integration` は、Workersテストプロジェクトと、Node CLIからMiniflare上の実Workerへ接続するプロジェクトの両方を実行する。個別には `pnpm run test:integration:worker` と `pnpm run test:integration:cli`。後者もGoogle・SwitchBotへの外部通信は明示的なモックのみで、通常の単体テスト・pre-commitには含めない。
 
 共通パッケージは `contracts` → `core` → `switchbot` の順にビルドし、その後CLIとWorkerをビルドする。公開パッケージ境界はビルド済みの `dist` を参照する。単体テストはソースを参照し、未ステージの修正や古いビルド結果がステージ済みコードの不具合を隠さないようにする。
 
-pre-commitはステージ済みファイルをlint・formatし、コード・依存・テスト設定変更では単体テストを実行する。未選択の変更は退避・復元する。フックの制御設定に未ステージの編集がある場合は、意図した設定をステージするか、その編集を別に保存してから再実行する。フックの退避・部分ステージ・失敗時復元と、各品質ゲートの異常検出は `npm run test:tooling` で一時リポジトリを使って確認する。
+pre-commitはステージ済みファイルをlint・formatし、コード・依存・テスト設定変更では単体テストを実行する。未選択の変更は退避・復元する。フックの制御設定に未ステージの編集がある場合は、意図した設定をステージするか、その編集を別に保存してから再実行する。フックの退避・部分ステージ・失敗時復元と、各品質ゲートの異常検出は `pnpm run test:tooling` で一時リポジトリを使って確認する。
 
-通常のローカルWorker開発は `npm run dev -w @switchbot-ai/worker`。デプロイと実機試験は自動検査に含めない。実環境の未完了条件は[実装・検証記録](IMPLEMENTATION.md)を参照。
+通常のローカルWorker開発は `pnpm --filter @switchbot-ai/worker run dev`。デプロイと実機試験は自動検査に含めない。実環境の未完了条件は[実装・検証記録](IMPLEMENTATION.md)を参照。
+
+workspaceの範囲と依存ビルド許可は `pnpm-workspace.yaml`、解決結果は `pnpm-lock.yaml` に固定し、ローカル・CIとも `pnpm install --frozen-lockfile` で再現する。依存更新時だけ通常の `pnpm install` でlockfileを更新する。
+
+依存のインストールスクリプトは `esbuild` と `workerd` だけを許可し、任意依存 `fsevents` のビルドは明示的に無効にする。新たなビルド許可が必要な依存は個別に確認して設定を更新する。workspace間の依存は `workspace:*` を使い、未宣言の依存をhoistで補わない。pnpmのscript引数は `pnpm run test:unit --coverage` のように直接渡す。
+
+pre-commitは `.npmrc`・`pnpm-workspace.yaml`・`pnpm-lock.yaml` を含む制御ファイルの未ステージ／未追跡変更を拒否する。これらの依存設定だけをステージした場合も単体テストを実行する。
 
 ## 直接接続CLIの準備
 
@@ -33,7 +41,7 @@ chmod 600 "$HOME/.config/switchbot-ai/devices.json" "$HOME/.config/switchbot-ai/
 本人の端末だけで、credentials.jsonのToken・Secretとdevices.jsonの実機対応を編集する。値をチャット・ログ・Gitへ貼らない。専用ディレクトリ0700・ファイル0600が必要で、緩い権限やシンボリックリンクの秘密値ファイルをCLIは拒否する。
 
 ```sh
-npm run build
+pnpm run build
 node apps/cli/dist/main.js --direct list_devices --json
 node apps/cli/dist/main.js --direct get_climate living-hub --json
 ```

@@ -23,7 +23,7 @@ export const protectedMetadata = {
   authorization_servers: [issuer],
   scopes_supported: ['devices:read', 'devices:control'],
 };
-export const json = (value: unknown, status = 200) =>
+export const json = (value: unknown, status = 200): Response =>
   new Response(JSON.stringify(value), {
     status,
     headers: { 'content-type': 'application/json' },

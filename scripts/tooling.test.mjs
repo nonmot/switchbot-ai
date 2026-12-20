@@ -15,6 +15,9 @@ import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
+const { packageManager } = JSON.parse(
+  readFileSync(path.join(root, 'package.json'), 'utf8'),
+);
 const bin = (name) => path.join(root, 'node_modules', '.bin', name);
 const baseEnv = {
   ...process.env,
@@ -63,6 +66,8 @@ function fixture(run) {
     for (const name of [
       'lint-staged.config.js',
       'eslint.config.js',
+      '.prettierignore',
+      '.npmrc',
       '.prettierrc.json',
     ]) {
       copyFileSync(path.join(root, name), path.join(directory, name));
@@ -72,6 +77,7 @@ function fixture(run) {
       JSON.stringify({
         private: true,
         type: 'module',
+        packageManager,
         scripts: {
           'test:unit': 'node --test unit.test.mjs',
           precommit: 'lint-staged --hide-all --concurrent false',
@@ -79,6 +85,8 @@ function fixture(run) {
       }),
     );
     write('.gitignore', 'node_modules/\n');
+    write('pnpm-workspace.yaml', 'packages: []\n');
+    write('pnpm-lock.yaml', "lockfileVersion: '9.0'\n");
     write('value.js', 'export const value = 1;\n');
     write('helper.js', 'export const helper = 1;\n');
     write(
@@ -181,7 +189,7 @@ test('quality gates reject deliberate lint, format, type, test, and Worker build
     );
     f.write('value.js', 'export const value = 2;\n');
     assert.match(
-      f.command('npm', ['run', 'test:unit'], false),
+      f.command('pnpm', ['run', 'test:unit'], false),
       /AssertionError/,
     );
     f.write(
@@ -218,3 +226,32 @@ test('hook rejects unstaged config that would suppress staged failures', () =>
     f.write('package.json', JSON.stringify(bypass));
     assert.match(hook(f, false), /stage or stash unstaged changes/);
   }));
+
+for (const control of ['pnpm-lock.yaml', 'pnpm-workspace.yaml', '.npmrc']) {
+  test(`hook runs unit tests for a ${control}-only staged change`, () =>
+    fixture((f) => {
+      // The committed unit failure is visible even when no code is staged.
+      f.write('value.js', 'export const value = 2;\n');
+      f.git('add', 'value.js');
+      f.git(
+        '-c',
+        'core.hooksPath=/dev/null',
+        'commit',
+        '-m',
+        'Failing baseline',
+      );
+      f.write(control, f.read(control) + '# dependency configuration change\n');
+      f.git('add', control);
+      assert.match(hook(f, false), /AssertionError/);
+    }));
+
+  test(`hook rejects unstaged and untracked ${control} before pnpm reads it`, () =>
+    fixture((f) => {
+      const original = f.read(control);
+      f.write(control, original + '# unstaged configuration\n');
+      assert.match(hook(f, false), /stage or stash unstaged changes/);
+      f.write(control, original);
+      f.git('rm', '--cached', control);
+      assert.match(hook(f, false), /stage untracked control file/);
+    }));
+}

@@ -5,29 +5,25 @@
   "type": "module",
   "engines": {
     "node": ">=24 <25",
-    "npm": ">=11 <12"
+    "pnpm": "10.34.9"
   },
-  "packageManager": "npm@11.9.0",
-  "workspaces": [
-    "packages/*",
-    "apps/*"
-  ],
+  "packageManager": "pnpm@10.34.9",
   "scripts": {
     "prepare": "husky",
     "lint": "eslint . --max-warnings=0",
     "lint:fix": "eslint . --fix --max-warnings=0",
     "format:check": "prettier . --check",
     "format": "prettier . --write",
-    "build:packages": "npm run build -w @switchbot-ai/contracts && npm run build -w @switchbot-ai/core && npm run build -w @switchbot-ai/switchbot",
-    "typecheck": "npm run build:packages && npm run typecheck --workspaces && tsc -p tsconfig.tooling.json",
+    "build:packages": "pnpm --filter @switchbot-ai/contracts run build && pnpm --filter @switchbot-ai/core run build && pnpm --filter @switchbot-ai/switchbot run build",
+    "typecheck": "pnpm run build:packages && pnpm -r --workspace-concurrency=1 run typecheck && tsc -p tsconfig.tooling.json",
     "test:unit": "vitest run --config vitest.config.ts",
-    "test:integration": "npm run test:integration:worker && npm run test:integration:cli",
-    "test": "npm run test:unit && npm run test:integration",
-    "test:coverage:unit": "npm run test:unit -- --coverage",
-    "test:coverage:integration": "npm run test:integration:worker -- --coverage && npm run test:integration:cli -- --coverage",
-    "test:coverage": "npm run test:coverage:unit && npm run test:coverage:integration",
-    "build": "npm run build:packages && npm run build -w @switchbot-ai/cli && npm run build -w @switchbot-ai/worker",
-    "check": "npm run format:check && npm run lint && npm run typecheck && npm run test:coverage && npm run test:tooling && npm run build",
+    "test:integration": "pnpm run test:integration:worker && pnpm run test:integration:cli",
+    "test": "pnpm run test:unit && pnpm run test:integration",
+    "test:coverage:unit": "pnpm run test:unit --coverage",
+    "test:coverage:integration": "pnpm run test:integration:worker --coverage && pnpm run test:integration:cli --coverage",
+    "test:coverage": "pnpm run test:coverage:unit && pnpm run test:coverage:integration",
+    "build": "pnpm run build:packages && pnpm --filter @switchbot-ai/cli run build && pnpm --filter @switchbot-ai/worker run build",
+    "check": "pnpm run format:check && pnpm run lint && pnpm run typecheck && pnpm run test:coverage && pnpm run test:tooling && pnpm run build",
     "precommit": "lint-staged --hide-all --concurrent false",
     "test:tooling": "node --test scripts/tooling.test.mjs",
     "test:integration:worker": "vitest run --config apps/worker/vitest.config.ts",
@@ -35,6 +31,7 @@
   },
   "devDependencies": {
     "@cloudflare/vitest-plugin": "1.11.3",
+    "@cloudflare/workers-oauth-provider": "1.4.2",
     "@cloudflare/workers-types": "5.20261210.1",
     "@eslint/js": "10.0.1",
     "@types/node": "24.19.5",

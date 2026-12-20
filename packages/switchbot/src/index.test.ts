@@ -128,100 +128,123 @@ describe('SwitchBot v1.1 signing and transport boundary', () => {
   });
 });
 
-describe('read normalization and safe errors', () => {
-  it('strips upstream names, command IDs and unknown fields', async () => {
-    const { client } = clientReturning(() =>
-      response(100, inventoryBody, 200, { secret: 'SECRET' }),
-    );
-    expect(JSON.stringify(await client.listInventory())).not.toMatch(
-      /SECRET|deviceName/,
-    );
-    const status = clientReturning(() =>
-      response(100, { ...climate, secret: 'SECRET' }),
-    );
-    expect(await status.client.getHub3Climate('PRIVATE_HUB')).toMatchObject({
-      temperature: 20.25,
-      humidity: 50,
-    });
-    expect(
-      JSON.stringify(await status.client.getHub3Climate('PRIVATE_HUB')),
-    ).not.toMatch(/SECRET/);
-  });
-  it.each([
-    [401, 190, 'access_denied_or_quota'],
-    [403, 190, 'access_denied_or_quota'],
-    [429, 190, 'rate_limited'],
-    [200, 151, 'kind_mismatch'],
-    [200, 152, 'missing_device'],
-    [200, 160, 'unsupported_operation'],
-    [200, 161, 'device_offline'],
-    [200, 171, 'hub_offline'],
-    [200, 190, 'upstream_error'],
-    [500, 190, 'upstream_error'],
-  ])(
-    'normalizes HTTP %s/API %s to %s without raw message or retry',
-    async (http, api, code) => {
-      const { client, fetcher } = clientReturning(() =>
-        response(Number(api), {}, Number(http), {
-          message: 'PRIVATE_TOKEN PRIVATE_DEVICE',
+describe.each(['Hub 2', 'Hub 3'] as const)(
+  '%s read normalization and safe errors',
+  (hubType) => {
+    const reading = { ...climate, deviceType: hubType };
+    if (hubType === 'Hub 2')
+      delete (reading as { onlineStatus?: string }).onlineStatus;
+    it('strips upstream names, command IDs and unknown fields', async () => {
+      const { client } = clientReturning(() =>
+        response(100, inventoryBody, 200, { secret: 'SECRET' }),
+      );
+      expect(JSON.stringify(await client.listInventory())).not.toMatch(
+        /SECRET|deviceName/,
+      );
+      const status = clientReturning(() =>
+        response(100, {
+          ...reading,
+          lightLevel: 20,
+          version: 'V4.2',
+          secret: 'SECRET',
         }),
       );
-      try {
-        await client.listInventory();
-        throw new Error('must reject');
-      } catch (error) {
-        expect(error).toMatchObject({ code });
-        expect(String(error)).not.toMatch(/PRIVATE_/);
-      }
+      expect(
+        await status.client.getHubClimate('PRIVATE_HUB', hubType),
+      ).toMatchObject({
+        temperature: 20.25,
+        humidity: 50,
+      });
+      expect(
+        JSON.stringify(
+          await status.client.getHubClimate('PRIVATE_HUB', hubType),
+        ),
+      ).not.toMatch(/SECRET|lightLevel|version/);
+    });
+    it.each([
+      [401, 190, 'access_denied_or_quota'],
+      [403, 190, 'access_denied_or_quota'],
+      [429, 190, 'rate_limited'],
+      [200, 151, 'kind_mismatch'],
+      [200, 152, 'missing_device'],
+      [200, 160, 'unsupported_operation'],
+      [200, 161, 'device_offline'],
+      [200, 171, 'hub_offline'],
+      [200, 190, 'upstream_error'],
+      [500, 190, 'upstream_error'],
+    ])(
+      'normalizes HTTP %s/API %s to %s without raw message or retry',
+      async (http, api, code) => {
+        const { client, fetcher } = clientReturning(() =>
+          response(Number(api), {}, Number(http), {
+            message: 'PRIVATE_TOKEN PRIVATE_DEVICE',
+          }),
+        );
+        try {
+          await client.listInventory();
+          throw new Error('must reject');
+        } catch (error) {
+          expect(error).toMatchObject({ code });
+          expect(String(error)).not.toMatch(/PRIVATE_/);
+        }
+        expect(fetcher).toHaveBeenCalledOnce();
+      },
+    );
+    it.each([
+      { deviceId: 'OTHER' },
+      { hubDeviceId: 'OTHER' },
+      { deviceType: hubType === 'Hub 2' ? 'Hub 3' : 'Hub 2' },
+      { deviceType: 'Hub Mini' },
+      { deviceType: 'hub 2' },
+      { temperature: null },
+      { temperature: '20' },
+      { humidity: '50' },
+      { humidity: 100.1 },
+      { humidity: -1 },
+      { humidity: 101 },
+      { onlineStatus: false },
+      { onlineStatus: 'unexpected' },
+    ])('rejects mismatched/invalid climate %j', async (patch) => {
+      const { client } = clientReturning(() =>
+        response(100, { ...reading, ...patch }),
+      );
+      await expect(
+        client.getHubClimate('PRIVATE_HUB', hubType),
+      ).rejects.toMatchObject({
+        code: 'invalid_response',
+      });
+    });
+    it('never presents an explicitly offline reading as current', async () => {
+      const { client, fetcher } = clientReturning(() =>
+        response(100, { ...reading, onlineStatus: 'offline' }),
+      );
+      await expect(
+        client.getHubClimate('PRIVATE_HUB', hubType),
+      ).rejects.toMatchObject({
+        code: 'device_offline',
+      });
       expect(fetcher).toHaveBeenCalledOnce();
-    },
-  );
-  it.each([
-    { deviceId: 'OTHER' },
-    { hubDeviceId: 'OTHER' },
-    { deviceType: 'Hub 2' },
-    { temperature: null },
-    { humidity: 100.1 },
-    { humidity: -1 },
-    { humidity: 101 },
-    { onlineStatus: false },
-    { onlineStatus: 'unexpected' },
-  ])('rejects mismatched/invalid climate %j', async (patch) => {
-    const { client } = clientReturning(() =>
-      response(100, { ...climate, ...patch }),
-    );
-    await expect(client.getHub3Climate('PRIVATE_HUB')).rejects.toMatchObject({
-      code: 'invalid_response',
     });
-  });
-  it('never presents an explicitly offline reading as current', async () => {
-    const { client, fetcher } = clientReturning(() =>
-      response(100, { ...climate, onlineStatus: 'offline' }),
-    );
-    await expect(client.getHub3Climate('PRIVATE_HUB')).rejects.toMatchObject({
-      code: 'device_offline',
+    it.each([
+      {},
+      { deviceList: [] },
+      { deviceList: [], infraredRemoteList: [{}] },
+      [],
+    ])('rejects malformed inventory %j', async (body) => {
+      const { client } = clientReturning(() => response(100, body));
+      await expect(client.listInventory()).rejects.toMatchObject({
+        code: 'invalid_response',
+      });
     });
-    expect(fetcher).toHaveBeenCalledOnce();
-  });
-  it.each([
-    {},
-    { deviceList: [] },
-    { deviceList: [], infraredRemoteList: [{}] },
-    [],
-  ])('rejects malformed inventory %j', async (body) => {
-    const { client } = clientReturning(() => response(100, body));
-    await expect(client.listInventory()).rejects.toMatchObject({
-      code: 'invalid_response',
+    it('rejects malformed JSON and never exposes its contents', async () => {
+      const { client, fetcher } = clientReturning(
+        () => new Response('PRIVATE_INVALID_JSON'),
+      );
+      await expect(client.listInventory()).rejects.toThrow('invalid_response');
+      expect(fetcher).toHaveBeenCalledOnce();
     });
-  });
-  it('rejects malformed JSON and never exposes its contents', async () => {
-    const { client, fetcher } = clientReturning(
-      () => new Response('PRIVATE_INVALID_JSON'),
-    );
-    await expect(client.listInventory()).rejects.toThrow('invalid_response');
-    expect(fetcher).toHaveBeenCalledOnce();
-  });
-});
+  },
+);
 
 describe('command acceptance and uncertainty', () => {
   it.each([
@@ -403,7 +426,7 @@ describe('command acceptance and uncertainty', () => {
 
 it('rejects adapter path injection before issuing a request', async () => {
   const { client, fetcher } = clientReturning(() => response(100));
-  await expect(client.getHub3Climate('../devices')).rejects.toThrow(
+  await expect(client.getHubClimate('../devices', 'Hub 3')).rejects.toThrow(
     'configuration_error',
   );
   expect(await client.turnLightOff('../devices')).toMatchObject({
@@ -412,3 +435,15 @@ it('rejects adapter path injection before issuing a request', async () => {
   });
   expect(fetcher).not.toHaveBeenCalled();
 });
+
+it.each([undefined, 'Hub Mini', 'hub2', '', null])(
+  'rejects unsupported expected model %s before fetch',
+  async (expected) => {
+    const { client, fetcher } = clientReturning(() => response(100, climate));
+    // Deliberately bypass TypeScript to exercise untrusted runtime callers.
+    await expect(
+      client.getHubClimate('PRIVATE_HUB', expected as 'Hub 2'),
+    ).rejects.toMatchObject({ code: 'configuration_error' });
+    expect(fetcher).not.toHaveBeenCalled();
+  },
+);

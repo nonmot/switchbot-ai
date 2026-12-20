@@ -66,13 +66,24 @@ export async function resetAuthority() {
       state.storage.sql.exec(`DELETE FROM ${table}`);
   });
 }
-export function backend() {
+export function backend(hubKind: 'hub2' | 'hub3' = 'hub3') {
+  const hubType = hubKind === 'hub2' ? 'Hub 2' : 'Hub 3';
   const codes = new Map<string, { nonce: string; challenge: string }>();
   const mode: {
+    hubType: string;
+    climate: Record<string, unknown>;
+    parentId: string;
     claims: Record<string, unknown>;
     corrupt: boolean;
     command: 'accepted' | 'rejected' | 'unknown' | 'disconnect' | 'timeout';
-  } = { claims: {}, corrupt: false, command: 'accepted' };
+  } = {
+    hubType,
+    climate: {},
+    parentId: 'PRIVATE_HUB',
+    claims: {},
+    corrupt: false,
+    command: 'accepted',
+  };
   const fetcher = vi.fn<typeof fetch>(async (input, init) => {
     const url = String(input);
     if (url === GOOGLE_TOKEN) {
@@ -108,14 +119,14 @@ export function backend() {
           deviceList: [
             {
               deviceId: 'PRIVATE_HUB',
-              deviceType: 'Hub 3',
+              deviceType: mode.hubType,
               deviceName: 'PRIVATE_NAME',
             },
           ],
           infraredRemoteList: [
             {
               deviceId: 'PRIVATE_IR',
-              hubDeviceId: 'PRIVATE_HUB',
+              hubDeviceId: mode.parentId,
               remoteType: 'Light',
               deviceName: 'PRIVATE_NAME',
             },
@@ -128,10 +139,13 @@ export function backend() {
         body: {
           deviceId: 'PRIVATE_HUB',
           hubDeviceId: 'PRIVATE_HUB',
-          deviceType: 'Hub 3',
+          deviceType: hubType,
           temperature: 20.5,
           humidity: 45,
-          onlineStatus: 'online',
+          ...(hubKind === 'hub3'
+            ? { onlineStatus: 'online' }
+            : { lightLevel: 20, version: 'V4.2' }),
+          ...mode.climate,
         },
       });
     if (url.endsWith('/PRIVATE_IR/commands')) {

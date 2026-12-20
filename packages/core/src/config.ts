@@ -6,7 +6,7 @@ const deviceIdSchema = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/);
 const privateDeviceSchema = z.discriminatedUnion('kind', [
   z
     .object({
-      kind: z.literal('hub3'),
+      kind: z.enum(['hub2', 'hub3']),
       alias: deviceAliasSchema,
       deviceId: deviceIdSchema,
     })
@@ -48,7 +48,8 @@ export const privateDeviceConfigSchema = z
         device.kind === 'ir-light' &&
         !config.devices.some(
           (parent) =>
-            parent.kind === 'hub3' && parent.alias === device.hubAlias,
+            (parent.kind === 'hub2' || parent.kind === 'hub3') &&
+            parent.alias === device.hubAlias,
         )
       ) {
         ctx.addIssue({ code: 'custom', message: 'Invalid configured parent' });

@@ -52,7 +52,7 @@ export const publicErrorSchema = z
 export const deviceSummarySchema = z
   .object({
     alias: deviceAliasSchema,
-    kind: z.enum(['hub3', 'ir-light']),
+    kind: z.enum(['hub2', 'hub3', 'ir-light']),
     readable: z.array(z.literal('climate')),
     actions: z.array(z.literal('turn_light_off')),
   })

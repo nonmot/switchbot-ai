@@ -58,7 +58,7 @@ node apps/cli/dist/main.js --direct get_climate living-hub --json
 
 リポジトリ管理者はSettings → Rules → Rulesets（またはBranchesの保護ルール）で `main` を対象にRequire status checksを有効にし、GitHub Actions由来の `ci` を必須に設定する。初回のチェック実行後に選択する。レビュー時はPRの最新head SHAに対する `quality`・`test`・`build`・`ci` の成功を確認する。workflowの存在だけで保護ルール設定済みとはみなさない。
 
-2026-12-13のGitHub API確認では `main` のbranch protectionは未設定（404 Branch not protected）。この作業で保護ルール設定済みとは記録しない。PRの検証では上記4ジョブをすべて確認する。
+2026-12-25に `main` の必須チェックをルールセットで設定し、適用ルールAPIで確認した。積み上げPRの扱いは[マージ前の確認](RELEASE.md#マージ前の確認)を参照。
 
 現在の提出先は公開リポジトリ。標準のUbuntu GitHub-hosted runnerを使い、有料のlarger runnerや成果物の長期保存は前提にしない。公開範囲・runner・保存方針を変更したら、[公式課金条件](https://docs.github.com/en/billing/concepts/product-billing/github-actions)を再確認する。
 

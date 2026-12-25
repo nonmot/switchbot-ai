@@ -61,3 +61,61 @@ node apps/cli/dist/main.js --direct get_climate living-hub --json
 2026-12-13のGitHub API確認では `main` のbranch protectionは未設定（404 Branch not protected）。この作業で保護ルール設定済みとは記録しない。PRの検証では上記4ジョブをすべて確認する。
 
 現在の提出先は公開リポジトリ。標準のUbuntu GitHub-hosted runnerを使い、有料のlarger runnerや成果物の長期保存は前提にしない。公開範囲・runner・保存方針を変更したら、[公式課金条件](https://docs.github.com/en/billing/concepts/product-billing/github-actions)を再確認する。
+
+## CIと同じ検査
+
+新規環境では上記の固定版で依存導入後、ルートで `pnpm run check` を実行する。失敗した箇所だけを再現する場合は次の順で切り分ける。
+
+| CIジョブ | コマンド                                                             |
+| -------- | -------------------------------------------------------------------- |
+| quality  | `pnpm run format:check` → `pnpm run lint` → `pnpm run typecheck`     |
+| test     | `pnpm run test:coverage` → `pnpm run test:tooling`                   |
+| build    | `pnpm run build`（Workerは3環境ともdry-run） → `pnpm run pack:check` |
+
+カバレッジなしで単体と結合を通すには `pnpm test`、個別には `pnpm run test:unit` と `pnpm run test:integration` を使う。実際のGoogle・SwitchBotへの通信や家電操作はフック・CIに追加しない。
+
+## 環境分離と更新
+
+| 環境        | 配置と認証                                                                                                                         |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| development | Wranglerのトップレベル。ローカルの模擬データを使う。必要なら `apps/worker/.dev.vars.example` を同じ場所の `.dev.vars` に複製する。 |
+| staging     | 本人の検証用Worker。新しい版、失効、許可変更を先に試す。                                                                           |
+| production  | 本番専用Worker。検証済みの版と本番用の設定だけを配備する。                                                                         |
+
+1. [導入手順](SETUP.md)のstagingを環境名、ファイル名、接続名、全コマンドの `--env` まで対象環境に置き換える。Worker名、HTTPS origin、Googleプロジェクト・クライアント・callback、本人登録、Secrets、機器許可表、失効リストを分ける。SQLite DOは各Worker内に作る。別環境のDOを参照しない。
+2. CLIのキャッシュはresource・issuer・client IDで分離される。環境間でコピーしない。SwitchBotの同じ実機を許可すればstagingからも操作できる。検証用の許可表は最小にし、通常は専用OFFを無効にする。
+3. 更新前にCloudflareの対象WorkerのDeploymentsで稼働中の版IDを非公開で控える。公開経路、設定、Secretsの改訂番号、DO migrationの互換性を確認する。復旧用の値は本人の秘密管理先で管理する。
+4. 更新版で依存を固定導入し、`pnpm run check` を通す。`apps/worker` で `pnpm exec wrangler deploy --env staging` を実行し、health、未認証401、本人以外の拒否、本人の一覧・温湿度を確認する。
+5. 同じ版でproductionの設定を照合し、`pnpm exec wrangler deploy --env production` を実行する。本番URLで同じ読取・拒否確認を行う。失敗したら操作を止め、切戻しに進む。
+
+## 実機試験
+
+本人が安全に目視できるstagingだけで行う。AI、通常CLI、直接CLIから同じ操作を重ねない。
+
+1. 通常CLIで一覧と温湿度を確認する。対象の照明、親Hub、別名を照合する。リモコンがトグル式なら中止する。
+2. 専用OFFを本人が確認した照明だけ、非公開JSONの `dedicatedOffConfirmed` を `true` にする。ルートで次を実行し、一覧を再確認する。AIでは必要に応じてツール一覧を更新する。
+
+   ```sh
+   (cd apps/worker && pnpm exec wrangler secret put DEVICE_CONFIG --env staging < ../../secrets/devices-staging.json)
+   node apps/cli/dist/main.js list_devices --server https://YOUR_WORKER/mcp --json
+   ```
+
+3. 点灯と周囲の安全を確認し、次を1回だけ実行する。
+
+   ```sh
+   node apps/cli/dist/main.js turn_light_off living-light --server https://YOUR_WORKER/mcp --json
+   ```
+
+4. API受付分類と目視結果を分ける。`accepted` でも消灯は未確認。`unknown` や切断時は再送せず現物を確認する。試験後は照明を安全な状態に戻し、試験用の許可をfalseに戻して手順2の設定を再投入する。
+
+## 失効と資格情報の更新
+
+- 通常CLIはルートで `node apps/cli/dist/main.js logout --server https://YOUR_WORKER/mcp` を実行する。応答不明なら失効未確認としてキャッシュを保持し、疎通回復後にlogoutを再試行する。
+- AI接続の解除・端末紛失時は、対象環境の既存の拒否リストに対象client IDを追加する。`apps/worker` で `pnpm exec wrangler secret put REVOKED_CLIENT_IDS --env staging` を実行し、配列全体（例 `["EXAMPLE_REVOKED_CLIENT"]`）を入力する。既存項目を消さない。反映後、対象の読取拒否と別接続の読取成功を確認し、AI側でも接続を削除する。再接続は新規登録から行う。
+- 漏えい時は公開経路を止め、影響する接続を失効させる。Google／SwitchBot側で該当資格情報を更新し、[Secretsの投入手順](SETUP.md)で対象環境を更新する。旧資格情報を無効化し、本人変更時はbootstrapもやり直す。外部資格情報の変更だけではMCP接続は失効しない。対象を特定できない間は公開を再開しない。
+
+## 切戻し
+
+1. 認可の異常、別環境への接続、読取不能があれば操作を停止する。必要ならCloudflare上で対象Workerのworkers.devとルートを無効にする。進行中の操作は取り消せない。
+2. 前版が現在のDOデータ・bindingと互換で、古いSecretsや許可設定を復活させないことを確認する。対象WorkerのDeploymentsで控えた正常版を選び、Rollbackを実行する。DOの保存内容は巻き戻らない。migrationで切戻せない場合は公開停止を維持し、現行スキーマに対応する修正版をstagingから再配備する。DOを削除しない。
+3. PUBLIC_ORIGIN、公開経路、本人、機器許可、失効リスト、現行Secretsを再照合する。必要な設定を再投入し、対象経路を戻す。health、未認証401、失効済み接続と別人の拒否、本人の読取を確認してから操作を再開する。拒否確認に失敗したら再び公開を止める。

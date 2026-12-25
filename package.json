@@ -23,11 +23,12 @@
     "test:coverage:integration": "pnpm run test:integration:worker --coverage && pnpm run test:integration:cli --coverage",
     "test:coverage": "pnpm run test:coverage:unit && pnpm run test:coverage:integration",
     "build": "pnpm run build:packages && pnpm --filter @switchbot-ai/cli run build && pnpm --filter @switchbot-ai/worker run build",
-    "check": "pnpm run format:check && pnpm run lint && pnpm run typecheck && pnpm run test:coverage && pnpm run test:tooling && pnpm run build",
+    "check": "pnpm run format:check && pnpm run lint && pnpm run typecheck && pnpm run test:coverage && pnpm run test:tooling && pnpm run build && pnpm run pack:check",
     "precommit": "lint-staged --hide-all --concurrent false",
     "test:tooling": "node --test scripts/tooling.test.mjs",
     "test:integration:worker": "vitest run --config apps/worker/vitest.config.ts",
-    "test:integration:cli": "vitest run --config apps/cli/vitest.integration.config.ts"
+    "test:integration:cli": "vitest run --config apps/cli/vitest.integration.config.ts",
+    "pack:check": "node scripts/pack-check.mjs"
   },
   "devDependencies": {
     "@cloudflare/vitest-plugin": "1.11.3",

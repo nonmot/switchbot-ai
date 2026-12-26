@@ -1,0 +1,13 @@
+# npm and lint-staged read these files before lint-staged hides changes.
+# Refuse unstaged control-file edits instead of testing a different configuration.
+for control_file in package.json lint-staged.config.js .husky/pre-commit .npmrc; do
+  if ! git diff --quiet -- "$control_file"; then
+    echo "pre-commit: stage or stash unstaged changes to $control_file" >&2
+    exit 1
+  fi
+  if [ -e "$control_file" ] && ! git ls-files --error-unmatch -- "$control_file" >/dev/null 2>&1; then
+    echo "pre-commit: stage untracked control file $control_file" >&2
+    exit 1
+  fi
+done
+npm run precommit

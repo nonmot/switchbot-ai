@@ -114,6 +114,7 @@ healthのserviceが `switchbot-ai`、stageが `staging`、未認証POSTが401で
 node apps/cli/dist/main.js login --server https://YOUR_WORKER/mcp
 node apps/cli/dist/main.js list_devices --server https://YOUR_WORKER/mcp --json
 node apps/cli/dist/main.js get_climate living-hub --server https://YOUR_WORKER/mcp --json
+node apps/cli/dist/main.js get_room_light_level living-hub --server https://YOUR_WORKER/mcp --json
 ```
 
 別名は設定に合わせる。unavailableがあればID・型・親Hubを確認する。通常CLIにSwitchBot資格情報は渡さない。

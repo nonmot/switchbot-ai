@@ -409,6 +409,7 @@ describe('official MCP client through authenticated Worker', () => {
         expect(tools.tools.map((tool) => tool.name)).toEqual([
           'list_devices',
           'get_climate',
+          'get_room_light_level',
           'turn_light_off',
         ]);
         expect(
@@ -506,7 +507,7 @@ describe('official MCP client through authenticated Worker', () => {
     const client = await mcp(tokens.access_token);
     try {
       expect((await client.listTools()).tools.map((tool) => tool.name)).toEqual(
-        ['list_devices', 'get_climate'],
+        ['list_devices', 'get_climate', 'get_room_light_level'],
       );
       const result = await client.callTool({
         name: 'get_climate',

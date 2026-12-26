@@ -170,7 +170,9 @@ export async function runCli(
               action:
                 parsed.tool === 'get_climate'
                   ? ('status' as const)
-                  : ('off' as const),
+                  : parsed.tool === 'get_room_light_level'
+                    ? ('lightLevel' as const)
+                    : ('off' as const),
               device: (parsed.input as { device: string }).device,
             };
       envelope = publicEnvelopeSchema.parse(

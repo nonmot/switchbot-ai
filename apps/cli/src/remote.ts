@@ -11,7 +11,8 @@ import { CliOAuth } from './oauth-client.js';
 import type { ConnectionOptions } from './oauth-client.js';
 
 export type RemoteCommand =
-  { action: 'list' } | { action: 'status' | 'off'; device: string };
+  | { action: 'list' }
+  | { action: 'status' | 'lightLevel' | 'off'; device: string };
 export interface ResultValidator<T> {
   parse(value: unknown): T;
 }
@@ -19,7 +20,15 @@ export interface RemoteToolNames {
   list: string;
   status: string;
   off: string;
+  lightLevel?: string;
 }
+const defaultToolNames = {
+  list: 'list_devices',
+  status: 'get_climate',
+  lightLevel: 'get_room_light_level',
+  off: 'turn_light_off',
+} as const satisfies Record<RemoteCommand['action'], ToolName>;
+
 export class RemoteToolUnavailableError extends Error {
   constructor() {
     super('Operation is unavailable; command was not dispatched.');
@@ -69,11 +78,7 @@ export async function callRemoteTool<T>(
     try {
       await client.connect(transport);
       const command = options.command;
-      const names = options.toolNames ?? {
-        list: 'list_devices',
-        status: 'get_climate',
-        off: 'turn_light_off',
-      };
+      const names = options.toolNames ?? defaultToolNames;
       const args =
         command.action === 'list'
           ? {}
@@ -99,7 +104,10 @@ export async function callRemoteTool<T>(
       }
       callPending = true;
       const result = CallToolResultSchema.parse(
-        await client.callTool({ name: names[command.action], arguments: args }),
+        await client.callTool({
+          name: names[command.action] ?? defaultToolNames[command.action],
+          arguments: args,
+        }),
       );
       if (!result.structuredContent)
         throw new Error('Invalid or unsuccessful MCP tool result');
@@ -120,12 +128,7 @@ export async function callRemoteTool<T>(
 export async function callRemoteCommand(
   options: ConnectionOptions & { command: RemoteCommand },
 ): Promise<PublicEnvelope> {
-  const tool: ToolName =
-    options.command.action === 'list'
-      ? 'list_devices'
-      : options.command.action === 'status'
-        ? 'get_climate'
-        : 'turn_light_off';
+  const tool = defaultToolNames[options.command.action];
   const input =
     options.command.action === 'list' ? {} : { device: options.command.device };
   toolInputSchemas[tool].parse(input);

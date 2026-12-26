@@ -289,6 +289,46 @@ describe('CLI results, exits and secret safety', () => {
       expect(f.fetcher).toHaveBeenCalledTimes(2);
     },
   );
+  it('prints the Hub 2 ambient light level in JSON and human modes', async () => {
+    const f = await fixture('hub2');
+    const args = ['--direct', 'get_room_light_level', 'climate'];
+    expect(await f.run(args)).toMatchObject({
+      code: 0,
+      envelope: { ok: true, result: { device: 'climate', lightLevel: 20 } },
+    });
+    expect((await f.run(args, false)).stderr).toBe(
+      'climate: ambient light level 20/20.\n',
+    );
+  });
+
+  it.each([undefined, 0, 21, 1.5, '10'])(
+    'rejects invalid Hub 2 lightLevel %s',
+    async (lightLevel) => {
+      const f = await fixture('hub2');
+      f.fetcher
+        .mockImplementationOnce(async () =>
+          response({
+            ...inventory,
+            deviceList: [{ deviceId: 'PRIVATE_HUB', deviceType: 'Hub 2' }],
+          }),
+        )
+        .mockResolvedValueOnce(
+          response({
+            deviceId: 'PRIVATE_HUB',
+            hubDeviceId: 'PRIVATE_HUB',
+            deviceType: 'Hub 2',
+            lightLevel,
+          }),
+        );
+      expect(
+        await f.run(['--direct', 'get_room_light_level', 'climate']),
+      ).toMatchObject({
+        code: 4,
+        envelope: { ok: false, error: { code: 'invalid_response' } },
+      });
+    },
+  );
+
   it('reports only API acceptance in both JSON and human modes', async () => {
     const f = await fixture();
     const json = await f.run(['--direct', 'turn_light_off', 'light']);

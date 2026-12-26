@@ -55,6 +55,12 @@ describe.each([
         humidity: 45,
         retrievedAt: '2026-12-13T00:00:00.000Z',
       })),
+      getHubLightLevel: vi.fn<SwitchBotPort['getHubLightLevel']>(async () => ({
+        deviceId: 'PRIVATE_HUB',
+        hubDeviceId: 'PRIVATE_HUB',
+        deviceType: hubType,
+        lightLevel: 1,
+      })),
       turnLightOff: vi.fn<SwitchBotPort['turnLightOff']>(async () => ({
         status: 'accepted',
         commandAccepted: true,
@@ -65,8 +71,42 @@ describe.each([
   function noCalls(port: ReturnType<typeof setup>['port']) {
     expect(port.listInventory).not.toHaveBeenCalled();
     expect(port.getHubClimate).not.toHaveBeenCalled();
+    expect(port.getHubLightLevel).not.toHaveBeenCalled();
     expect(port.turnLightOff).not.toHaveBeenCalled();
   }
+
+  it('requires read scope before room light inventory access', async () => {
+    const { service, port } = setup();
+    await expect(
+      service.getRoomLightLevel(
+        { ...owner, scopes: ['devices:control'] },
+        { device: 'climate' },
+      ),
+    ).rejects.toThrow(new AppError('access_denied'));
+    noCalls(port);
+  });
+
+  it('reads room light only from a configured Hub 2', async () => {
+    const { service, port } = setup();
+    const result = executeTool(service, owner, 'get_room_light_level', {
+      device: 'climate',
+    });
+    if (hubKind === 'hub2') {
+      await expect(result).resolves.toEqual({
+        device: 'climate',
+        lightLevel: 1,
+      });
+      expect(port.getHubLightLevel).toHaveBeenCalledExactlyOnceWith(
+        'PRIVATE_HUB',
+      );
+      expect(port.getHubClimate).not.toHaveBeenCalled();
+    } else {
+      await expect(result).rejects.toThrow(
+        new AppError('unsupported_operation'),
+      );
+      noCalls(port);
+    }
+  });
 
   describe('strict private configuration and public contracts', () => {
     it('defaults off confirmation to false and never publishes private IDs', async () => {

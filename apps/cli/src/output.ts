@@ -38,6 +38,8 @@ export function formatHuman(envelope: PublicEnvelope): string {
   }
   if ('temperature' in result)
     return `${result.device}: ${result.temperature.value} °C, ${result.humidity.value}% humidity. Retrieved ${result.retrievedAt}; observation time unknown.`;
+  if ('lightLevel' in result)
+    return `${result.device}: ambient light level ${result.lightLevel}/20.`;
   const prefix = `${result.device} ${result.action}: `;
   if (result.status === 'accepted')
     return `${prefix}API accepted; actual state unverified.`;

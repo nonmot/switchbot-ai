@@ -14,6 +14,7 @@ export type Scope = z.infer<typeof scopeSchema>;
 export const toolNameSchema = z.enum([
   'list_devices',
   'get_climate',
+  'get_room_light_level',
   'turn_light_off',
 ]);
 export type ToolName = z.infer<typeof toolNameSchema>;
@@ -21,6 +22,7 @@ export type ToolName = z.infer<typeof toolNameSchema>;
 export const toolInputSchemas = {
   list_devices: z.object({}).strict(),
   get_climate: z.object({ device: deviceAliasSchema }).strict(),
+  get_room_light_level: z.object({ device: deviceAliasSchema }).strict(),
   turn_light_off: z.object({ device: deviceAliasSchema }).strict(),
 } as const;
 
@@ -95,6 +97,14 @@ export const climateResultSchema = z
   .strict();
 export type ClimateResult = z.infer<typeof climateResultSchema>;
 
+export const roomLightLevelResultSchema = z
+  .object({
+    device: deviceAliasSchema,
+    lightLevel: z.number().int().min(1).max(20),
+  })
+  .strict();
+export type RoomLightLevelResult = z.infer<typeof roomLightLevelResultSchema>;
+
 const operationBase = {
   device: deviceAliasSchema,
   action: z.literal('turn_light_off'),
@@ -138,6 +148,7 @@ export type OperationResult = z.infer<typeof operationResultSchema>;
 export const toolResultSchemas = {
   list_devices: listDevicesResultSchema,
   get_climate: climateResultSchema,
+  get_room_light_level: roomLightLevelResultSchema,
   turn_light_off: operationResultSchema,
 } as const;
 export type ToolInputMap = {
@@ -154,6 +165,7 @@ export const publicEnvelopeSchema = z.discriminatedUnion('ok', [
       result: z.union([
         listDevicesResultSchema,
         climateResultSchema,
+        roomLightLevelResultSchema,
         operationResultSchema,
       ]),
     })

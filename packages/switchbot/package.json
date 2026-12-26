@@ -17,8 +17,8 @@
     "dist"
   ],
   "dependencies": {
-    "@switchbot-ai/contracts": "0.0.0",
-    "@switchbot-ai/core": "0.0.0",
+    "@switchbot-ai/contracts": "workspace:*",
+    "@switchbot-ai/core": "workspace:*",
     "zod": "4.6.7"
   }
 }

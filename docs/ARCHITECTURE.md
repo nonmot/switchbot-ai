@@ -12,7 +12,7 @@
 
 | 区分                         | 扱い                                                                                                                                                            |
 | ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 採用                         | TypeScript、Node.js 24 LTS、npm workspaces、Workers、Hono、Streamable HTTP MCP、公式MCP SDK、共通処理を使うCLI                                                  |
+| 採用                         | TypeScript、Node.js 24 LTS、pnpm workspaces、Workers、Hono、Streamable HTTP MCP、公式MCP SDK、共通処理を使うCLI                                                 |
 | 採用方針・実装前の検証が必要 | Googleログイン（OIDC）、MCP向けのCloudflare OAuth Providerと認証専用SQLite Durable Object。セキュリティ・クライアント互換性・無料条件を満たさなければ再選定する |
 | 実機確認後に確定             | 操作対象、状態取得対象、機器別コマンドとスキーマ                                                                                                                |
 | 接続検証待ち                 | Codex・ChatGPT・Museの本人環境での利用、スマホの利用経路、追加費用の有無                                                                                        |
@@ -48,7 +48,7 @@ PLAN.mdの実装順に合わせ、Workersの構築前に共通処理と直接接
 | ---------------- | --------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
 | 言語             | TypeScript、strict、ES Modules                                  | CLI・Workers・入出力型を共用する                                                                          |
 | ローカル実行     | Node.js 24 LTS                                                  | fetch・Web Cryptoを備えるLTSを固定する。Workersの実行環境はNode.jsではない                                |
-| パッケージ管理   | npm workspaces、package-lock.json                               | Node.js付属のツールで複数パッケージを管理する                                                             |
+| パッケージ管理   | pnpm 10.34.9 workspaces、pnpm-workspace.yaml、pnpm-lock.yaml    | 固定したpnpmで複数パッケージを管理する                                                                    |
 | サーバー         | Cloudflare Workers Free、workers.devのHTTPS                     | 自宅PC・独自ドメイン・常駐サーバーを不要にする                                                            |
 | 開発・デプロイ   | Wrangler、wrangler.jsonc                                        | ローカル検証・Secrets・環境別設定を管理する                                                               |
 | MCP              | 公式TypeScript SDK `@modelcontextprotocol/sdk`、Streamable HTTP | CLIのクライアントとWorkersのサーバーで公式実装を使う                                                      |

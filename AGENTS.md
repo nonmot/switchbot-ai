@@ -4,7 +4,7 @@
 
 P1〜P3を実装中。[docs/PLAN.md](docs/PLAN.md)で要件、[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)で設計、[docs/TODO.md](docs/TODO.md)でタスクと完了条件、[docs/IMPLEMENTATION.md](docs/IMPLEMENTATION.md)で検証の証跡と未完了条件を確認する。
 
-npm workspacesの配置:
+pnpm workspacesの配置:
 
 - `apps/cli`: 開発用の直接接続とリモートMCP接続を行うCLI。
 - `apps/worker`: Cloudflare Workers・Hono・MCP・Google OIDC・OAuth。
@@ -16,15 +16,17 @@ npm workspacesの配置:
 
 ## ビルド・テスト・開発コマンド
 
-Node.js 24 LTSを使用する。以下のコマンドはTODOのP1で整備済み。実行結果は実装・検証記録を参照する。
+Node.js 24.14.0とpnpm 10.34.9を使用する。workspace範囲と依存ビルド許可は`pnpm-workspace.yaml`で管理し、内部依存は`workspace:*`を使う。以下のコマンドはTODOのP1で整備済み。実行結果は実装・検証記録を参照する。
 
-- `npm ci`: lockfileに固定した依存をインストールする。
-- `npm run lint` / `npm run format:check`: ESLint・Prettierで検査する。整形は`npm run format`。
-- `npm run typecheck`: 各workspaceの型を検査する。
-- `npm test`: 単体・Workers結合テストを実行する。個別実行は`npm run test:unit` / `npm run test:integration`。
-- `npm run check`: `npm run build`を含む全チェックを実行する。WorkerのビルドはWranglerのdry-runで、デプロイは行わない。
+既存のバージョン管理ツールで上記の固定版を用意し、`node --version` と`pnpm --version`を確認する。miseを利用済みなら`mise use -g pnpm@10.34.9`を使える。Node.js 24にCorepackは同梱されない。別途インストール済みの場合だけ、リポジトリ直下で`corepack enable pnpm`・`corepack install`を使ってもよい。
 
-設定後のローカル開発では、`apps/worker`で`npx wrangler dev`を実行する。
+- `pnpm install --frozen-lockfile`: lockfileに固定した依存をインストールする。
+- `pnpm run lint` / `pnpm run format:check`: ESLint・Prettierで検査する。整形は`pnpm run format`。
+- `pnpm run typecheck`: 各workspaceの型を検査する。
+- `pnpm test`: 単体・Workers結合テストを実行する。個別実行は`pnpm run test:unit` / `pnpm run test:integration`。
+- `pnpm run check`: `pnpm run build`を含む全チェックを実行する。WorkerのビルドはWranglerのdry-runで、デプロイは行わない。
+
+設定後のローカル開発では、`apps/worker`で`pnpm exec wrangler dev`を実行する。
 
 ## コーディング規約・命名
 

@@ -18,12 +18,15 @@
   ],
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.2",
-    "@switchbot-ai/contracts": "0.0.0",
-    "@switchbot-ai/core": "0.0.0",
-    "@switchbot-ai/switchbot": "0.0.0",
+    "@switchbot-ai/contracts": "workspace:*",
+    "@switchbot-ai/core": "workspace:*",
+    "@switchbot-ai/switchbot": "workspace:*",
     "jose": "6.3.1"
   },
   "bin": {
     "switchbot-ai": "./dist/main.js"
+  },
+  "devDependencies": {
+    "zod": "4.6.7"
   }
 }

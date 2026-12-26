@@ -42,7 +42,7 @@ MCPは認可コードとPKCE S256を使う。登録だけでは機器の権限�
 install -d -m 700 secrets
 cp examples/google.example.json secrets/google-staging.json
 chmod 600 secrets/google-staging.json
-npm run build
+pnpm run build
 node apps/cli/dist/main.js bootstrap-owner --credentials secrets/google-staging.json --output secrets/owner-staging.json
 ```
 
@@ -60,9 +60,9 @@ node apps/cli/dist/main.js bootstrap-owner --credentials secrets/google-staging.
 | SWITCHBOT_TOKEN・SWITCHBOT_SECRET・DEVICE_CONFIG | サーバーだけに置く資格情報と許可機器JSON。Workers Secretsへ                              |
 | ALLOWED_ORIGINS・REVOKED_CLIENT_IDS              | 明示許可するMCP Originと無効化したclient IDのJSON配列。既定は空。後者の個人値はSecretsへ |
 
-Secretsは `apps/worker` から `npx wrangler secret put <名前> --env staging` のように、その環境を明示して投入する。productionへ流用しない。SQLite Durable Objectは各Worker固有のbindingとmigrationで分離する。設定例の `workers_dev:false` とpreview無効は自動公開を防ぐ初期値であり、実際のstaging接続先を準備してから本人が配備・検証する。この実装作業では配備していない。
+Secretsは `apps/worker` から `pnpm exec wrangler secret put <名前> --env staging` のように、その環境を明示して投入する。productionへ流用しない。SQLite Durable Objectは各Worker固有のbindingとmigrationで分離する。設定例の `workers_dev:false` とpreview無効は自動公開を防ぐ初期値であり、実際のstaging接続先を準備してから本人が配備・検証する。この実装作業では配備していない。
 
-ローカル設定例は `apps/worker/.dev.vars.example`。実値はGit除外された `.dev.vars` だけに置く。ローカルでhealthを確認する場合はPUBLIC_ORIGINを実際のローカルHTTPS originに合わせ、`npx wrangler dev --local-protocol https` を使う。認証・CLIの動作検証は、外部通信をモックした結合試験または設定済みのstagingで行う。
+ローカル設定例は `apps/worker/.dev.vars.example`。実値はGit除外された `.dev.vars` だけに置く。ローカルでhealthを確認する場合はPUBLIC_ORIGINを実際のローカルHTTPS originに合わせ、`pnpm exec wrangler dev --local-protocol https` を使う。認証・CLIの動作検証は、外部通信をモックした結合試験または設定済みのstagingで行う。
 
 通常CLIはSwitchBot資格情報を読まない。設定済みWorkerに対して次を実行する:
 
@@ -91,7 +91,7 @@ refresh tokenは認証後のcallbackで使用を永続記録し、同じトー�
 - CLIキャッシュは専用ディレクトリ0700・ファイル0600。resource URL・issuer・client IDで分離する。URL変更・別origin redirectで既存資格情報を引き継がない。更新競合を避けるためプロセス間のロックを使用する。
 - ログは要求ID・処理種別・所要時間・正規化した分類だけに限定する。トークン・コード・機器ID・名前・状態・本文・引数を記録しない。Workersの自動ログやダッシュボード設定も確認する。
 
-AI側のrefresh tokenを取り出せない場合は、接続を許可するときの同意画面／認可URLからclient_idを非公開に控え、対象環境の `REVOKED_CLIENT_IDS` にそのIDを追加する。例えば本人が `npx wrangler secret put REVOKED_CLIENT_IDS --env staging` を実行し、JSON配列を非公開で入力する。他の接続元のIDを混ぜない。サーバーは認可開始・更新・MCP要求でこの設定を検査する。設定の反映完了と拒否をstagingで確認し、すでに認可済みの進行中操作まで取り消せるとは扱わない。新しい接続は再登録・本人ログインで作る。公開設定例やPRには実IDを記載しない。
+AI側のrefresh tokenを取り出せない場合は、接続を許可するときの同意画面／認可URLからclient_idを非公開に控え、対象環境の `REVOKED_CLIENT_IDS` にそのIDを追加する。例えば本人が `pnpm exec wrangler secret put REVOKED_CLIENT_IDS --env staging` を実行し、JSON配列を非公開で入力する。他の接続元のIDを混ぜない。サーバーは認可開始・更新・MCP要求でこの設定を検査する。設定の反映完了と拒否をstagingで確認し、すでに認可済みの進行中操作まで取り消せるとは扱わない。新しい接続は再登録・本人ログインで作る。公開設定例やPRには実IDを記載しない。
 
 access tokenは5分、refresh tokenは最大30日（スライド延長なし）。クライアント登録は1日で、利用時にライブラリが更新する。長期間利用しない登録の期限切れや、refresh応答喪失では再ログインが必要。期限は設定・依存更新時に再確認する。
 

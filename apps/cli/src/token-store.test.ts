@@ -8,7 +8,7 @@ import {
   mkdir,
   writeFile,
 } from 'node:fs/promises';
-import { basename, dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { temporaryDirectory } from './test-helpers.js';
 import { TokenStore } from './token-store.js';
 
@@ -154,18 +154,15 @@ it('serializes rotating refreshes across actual CLI processes', async () => {
   const { fileURLToPath, pathToFileURL } = await import('node:url');
   const root = await temporaryDirectory('sb-cli-process-test-');
   roots.push(root);
-  let nodeModules = dirname(
-    fileURLToPath(
+  const sdk = fileURLToPath(
+    new URL(
+      '../../../',
       import.meta.resolve('@modelcontextprotocol/sdk/client/auth.js'),
     ),
   );
-  while (basename(nodeModules) !== 'node_modules') {
-    const parent = dirname(nodeModules);
-    if (parent === nodeModules)
-      throw new Error('SDK node_modules directory unavailable');
-    nodeModules = parent;
-  }
-  await symlink(nodeModules, join(root, 'node_modules'), 'dir');
+  const scope = join(root, 'node_modules', '@modelcontextprotocol');
+  await mkdir(scope, { recursive: true });
+  await symlink(sdk, join(scope, 'sdk'), 'dir');
   await writeFile(
     join(root, 'package.json'),
     JSON.stringify({ type: 'module' }),

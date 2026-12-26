@@ -13,7 +13,7 @@ export default {
       const relative = path.relative(process.cwd(), file);
       return (
         /\.[cm]?[jt]sx?$/.test(file) ||
-        /(?:^|\/)(?:package(?:-lock)?\.json|tsconfig[^/]*\.json|wrangler\.jsonc?)$/.test(
+        /(?:^|\/)(?:package\.json|pnpm-(?:lock|workspace)\.yaml|\.npmrc|tsconfig[^/]*\.json|wrangler\.jsonc?)$/.test(
           relative,
         )
       );
@@ -25,7 +25,7 @@ export default {
       ...(formatted.length
         ? [`prettier --write ${formatted.map(quote).join(' ')}`]
         : []),
-      ...(testNeeded ? ['npm run test:unit'] : []),
+      ...(testNeeded ? ['pnpm run test:unit'] : []),
     ];
   },
 };

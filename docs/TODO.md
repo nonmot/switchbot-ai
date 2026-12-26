@@ -33,9 +33,9 @@
 
 ### 基盤と互換性
 
-- [x] **P1-04 npm workspacesを構築する。** `apps/cli`・`apps/worker`・`packages/core`・`packages/switchbot`・`packages/contracts`を作り、Node.js 24 LTS・TypeScript strict・ES Modules・lockfileを設定する。完了条件: クリーン環境で`npm ci`が成立し、パッケージ境界とソース参照／ビルド順が決まっている。資格情報の投入前に`.gitignore`でローカル秘密値・機器設定・トークンキャッシュ・生成物を除外し、公開可能な設定例と区別する。
+- [x] **P1-04 pnpm workspacesを構築する。** `apps/cli`・`apps/worker`・`packages/core`・`packages/switchbot`・`packages/contracts`を作り、Node.js 24 LTS・TypeScript strict・ES Modules・lockfileを設定する。完了条件: クリーン環境で`pnpm install --frozen-lockfile`が成立し、パッケージ境界とソース参照／ビルド順が決まっている。資格情報の投入前に`.gitignore`でローカル秘密値・機器設定・トークンキャッシュ・生成物を除外し、公開可能な設定例と区別する。
 - [x] **P1-05 Workersの最小構成を検証する。** Hono・MCP SDK・OAuth Provider・Zod・OIDC/JWT検証ライブラリ・Wrangler・Workers用Vitest環境の互換版を選ぶ。完了条件: 秘密値不要の最小構成でHonoと各ハンドラーを接続でき、ステートレスMCP通信・ビルド・Workers実行が成立する。版と`compatibility_date`を固定する。
-- [x] **P1-06 静的検査とテスト環境を設定する。** ESLint flat config・typescript-eslint・Prettier・Vitestを設定する。完了条件: 下記のnpm scriptsで各workspaceを検査でき、生成物・依存物・ローカル秘密値は適切に除外される。単体テストとWorkers結合テストを明示的に分離する。
+- [x] **P1-06 静的検査とテスト環境を設定する。** ESLint flat config・typescript-eslint・Prettier・Vitestを設定する。完了条件: 下記のpnpm scriptsで各workspaceを検査でき、生成物・依存物・ローカル秘密値は適切に除外される。単体テストとWorkers結合テストを明示的に分離する。
 - [x] **P1-07 pre-commitを導入する。** Husky・lint-stagedを設定し、下記のフック方針を実装する。完了条件: 初回セットアップでフックが有効になり、lint・format・単体テストの失敗でコミットが止まる。部分ステージの未選択変更をコミットに混入させない。
 - [x] **P1-08 CIを構築する。** GitHub Actionsで下記の品質・テスト・ビルドジョブを作る。完了条件: 秘密値なしでfork由来PRも検査でき、意図的なlint・format・型・テスト・ビルドの失敗をそれぞれ検出する。必須チェックの設定手順とActions無料枠の前提を記録する。
 
@@ -101,7 +101,7 @@
 
 - [ ] **P5-01 導入手順と設定例を作る。** ソース取得・依存導入・Cloudflareログイン・KV作成・Secrets・Google設定・本人登録・機器許可・デプロイ・AI／CLI接続を文書化する。完了条件: ダミー値だけの設定例があり、実IDや秘密値を公開せずに各自導入できる。
 - [ ] **P5-02 開発・運用手順を作る。** フック導入、各チェックコマンド、モックテスト、実機試験、環境分離、更新・失効・ロールバックを記載する。完了条件: 新規開発者がローカルとCIの同じチェックを実行できる。
-- [ ] **P5-03 対応範囲と配布物を確認する。** 対応機器・AI・OS・既知の制限・無料枠の前提を明記し、CLIのビルドと`npm pack --dry-run`相当で配布内容を点検する。完了条件: 秘密値・キャッシュ・不要な生成物が含まれず、Windows等は検証したものだけ対応済みとする。
+- [ ] **P5-03 対応範囲と配布物を確認する。** 対応機器・AI・OS・既知の制限・無料枠の前提を明記し、CLIのビルドと一時ディレクトリへの`pnpm pack`で配布内容を点検する。完了条件: 秘密値・キャッシュ・不要な生成物が含まれず、Windows等は検証したものだけ対応済みとする。
 - [ ] **P5-04 ライセンス・配布先・公開範囲を決める。** 自作部分と依存版のライセンス、商標・非公式表記、npm等の配布方針を確認する。完了条件: 公開可能な成果物と必要な表記が決まり、配布先決定後にCI時間・公開権限・必須チェック設定も見直す。
 - [ ] **P5-05 別環境で導入を再現する。** 新しい環境でドキュメントに従い、各自の認証情報を使う前提を検証する。完了条件: 導入・本人以外の拒否・状態1件・操作1件を再現でき、PLAN.mdの配布準備の完了条件に証跡がある。
 
@@ -109,19 +109,19 @@
 
 この節はP1-06〜P1-08で整備した品質チェックの方針。コマンドと設定の実装・実行結果は[実装記録](IMPLEMENTATION.md)を参照する。
 
-### npm scripts
+### pnpm scripts
 
-| コマンド                                  | 実行内容                                                                                            |
-| ----------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| `npm run lint` / `npm run lint:fix`       | ESLint。検査は警告も失敗扱い。修正コマンドだけ`--fix`を使う                                         |
-| `npm run format:check` / `npm run format` | Prettierによる全管理対象の検査／整形。TypeScript・JSON・Markdown・YAML等を対象にする                |
-| `npm run typecheck`                       | 各workspaceの`tsc --noEmit`。必要なWorkers binding型の生成とパッケージ参照の準備も組み込む          |
-| `npm run test:unit`                       | Node.js上のVitestを一度実行する。署名・認可・結果変換・CLI等の単体テスト。watchを起動しない         |
-| `npm run test:integration`                | Workers環境のVitestを一度実行する。Hono・MCP・OAuth・KV bindingの結合テスト                         |
-| `npm test`                                | 単体テストとWorkers結合テストを両方実行する                                                         |
-| `npm run test:coverage`                   | 両テスト群のカバレッジを収集する。重要な異常系の不足を判断する材料にする                            |
-| `npm run build`                           | 共通パッケージ・CLIを依存順にビルドし、WorkersはWranglerのdry-runでバンドル検証する。デプロイしない |
-| `npm run check`                           | format検査・lint・型検査・両テスト群・ビルドをまとめて実行する。CIと同じ範囲をローカルで再現する    |
+| コマンド                                    | 実行内容                                                                                            |
+| ------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `pnpm run lint` / `pnpm run lint:fix`       | ESLint。検査は警告も失敗扱い。修正コマンドだけ`--fix`を使う                                         |
+| `pnpm run format:check` / `pnpm run format` | Prettierによる全管理対象の検査／整形。TypeScript・JSON・Markdown・YAML等を対象にする                |
+| `pnpm run typecheck`                        | 各workspaceの`tsc --noEmit`。必要なWorkers binding型の生成とパッケージ参照の準備も組み込む          |
+| `pnpm run test:unit`                        | Node.js上のVitestを一度実行する。署名・認可・結果変換・CLI等の単体テスト。watchを起動しない         |
+| `pnpm run test:integration`                 | Workers環境のVitestを一度実行する。Hono・MCP・OAuth・KV bindingの結合テスト                         |
+| `pnpm test`                                 | 単体テストとWorkers結合テストを両方実行する                                                         |
+| `pnpm run test:coverage`                    | 両テスト群のカバレッジを収集する。重要な異常系の不足を判断する材料にする                            |
+| `pnpm run build`                            | 共通パッケージ・CLIを依存順にビルドし、WorkersはWranglerのdry-runでバンドル検証する。デプロイしない |
+| `pnpm run check`                            | format検査・lint・型検査・両テスト群・ビルドをまとめて実行する。CIと同じ範囲をローカルで再現する    |
 
 ソースコードのない初期workspaceにテストを量産しない。テスト群は実装の追加に合わせて有効化し、P2以降はテスト欠落を一律の`passWithNoTests`で隠さない。カバレッジ率だけを目的にしたテストや、低影響の設定値をなぞるだけのテストは追加しない。
 
@@ -138,19 +138,19 @@
 
 ### CI: GitHub Actions
 
-| ジョブ    | 必須の処理                                                                             |
-| --------- | -------------------------------------------------------------------------------------- |
-| `quality` | Node.js 24・`npm ci` → 必要な型生成／参照準備 → format検査・lint・型検査               |
-| `test`    | Node.js 24・`npm ci` → 単体テスト・Workers結合テスト・カバレッジ収集                   |
-| `build`   | Node.js 24・`npm ci` → CLI／共通パッケージビルド・Worker dry-runバンドル               |
-| `ci`      | 上記の結果を集約する必須チェック。依存ジョブの失敗・予期しないskip時に成功扱いにしない |
+| ジョブ    | 必須の処理                                                                                       |
+| --------- | ------------------------------------------------------------------------------------------------ |
+| `quality` | Node.js 24・`pnpm install --frozen-lockfile` → 必要な型生成／参照準備 → format検査・lint・型検査 |
+| `test`    | Node.js 24・`pnpm install --frozen-lockfile` → 単体テスト・Workers結合テスト・カバレッジ収集     |
+| `build`   | Node.js 24・`pnpm install --frozen-lockfile` → CLI／共通パッケージビルド・Worker dry-runバンドル |
+| `ci`      | 上記の結果を集約する必須チェック。依存ジョブの失敗・予期しないskip時に成功扱いにしない           |
 
 トリガーは`pull_request`・`main`への`push`・手動実行とする。通常の検査はUbuntuで行い、macOS／Windowsを正式対応に追加する際にCLIのOS別検査を追加する。各ジョブはクリーン環境で実行できるよう、必要な生成・ビルド準備をscript側で完結させる。
 
 CIの運用条件は次のとおり。
 
 1. 権限は原則`contents: read`、利用ActionはコミットSHAで固定する。fork由来PRにもSecretsを渡さず、`pull_request_target`でPRコードを実行しない。
-2. lockfileをキーにnpmキャッシュを使い、古い同一PRの実行をキャンセルする。ジョブは10分でタイムアウトさせ、実測に基づき調整する。
+2. lockfileをキーにpnpmストアキャッシュを使い、古い同一PRの実行をキャンセルする。ジョブは10分でタイムアウトさせ、実測に基づき調整する。
 3. CIでは自動修正・コミット・デプロイをしない。必要な修正コマンドを開発手順に示す。
 4. カバレッジと失敗情報を残す場合は、モック由来の非公開情報を含まない成果物だけを短期保持する。初版では一律100%を要求せず、下記の重要な検証観点を必須にする。
 5. リポジトリ設定で`ci`をマージ必須チェックにする。プラン上利用できない場合は、同等のマージ前確認手順と制約を明記する。ドキュメント変更でも必須ジョブが恒久的にpendingにならない構成にする。

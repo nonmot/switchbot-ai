@@ -410,6 +410,7 @@ describe('official MCP client through authenticated Worker', () => {
           'list_devices',
           'get_climate',
           'get_room_light_level',
+          'get_device_status',
           'turn_light_off',
         ]);
         expect(
@@ -443,6 +444,52 @@ describe('official MCP client through authenticated Worker', () => {
       }
     },
   );
+  it('exposes Curtain3 status as read-only and lists its capability', async () => {
+    await patchEnv({
+      DEVICE_CONFIG: JSON.stringify({
+        devices: [
+          ...CONFIG.devices,
+          { kind: 'curtain3', alias: 'curtain', deviceId: 'PRIVATE_CURTAIN' },
+        ],
+      }),
+    });
+    const tokens = await login(backend(), await register(), 'devices:read');
+    const client = await mcp(tokens.access_token);
+    try {
+      const { tools } = await client.listTools();
+      expect(
+        tools.find((tool) => tool.name === 'get_device_status')?.annotations,
+      ).toMatchObject({ readOnlyHint: true, destructiveHint: false });
+      const list = await client.callTool({
+        name: 'list_devices',
+        arguments: {},
+      });
+      expect(list.structuredContent).toMatchObject({
+        ok: true,
+        result: {
+          devices: expect.arrayContaining([
+            {
+              alias: 'curtain',
+              kind: 'curtain3',
+              readable: ['status'],
+              actions: [],
+            },
+          ]),
+        },
+      });
+      const status = await client.callTool({
+        name: 'get_device_status',
+        arguments: { device: 'curtain' },
+      });
+      expect(status.structuredContent).toEqual({
+        ok: true,
+        result: { device: 'curtain', openPercent: 0, battery: 5 },
+      });
+    } finally {
+      await client.close();
+    }
+  });
+
   it('supports control-only initialization/OFF and denies reads without upstream calls', async () => {
     const mock = backend();
     const tokens = await login(mock, await register(), 'devices:control');
@@ -507,7 +554,12 @@ describe('official MCP client through authenticated Worker', () => {
     const client = await mcp(tokens.access_token);
     try {
       expect((await client.listTools()).tools.map((tool) => tool.name)).toEqual(
-        ['list_devices', 'get_climate', 'get_room_light_level'],
+        [
+          'list_devices',
+          'get_climate',
+          'get_room_light_level',
+          'get_device_status',
+        ],
       );
       const result = await client.callTool({
         name: 'get_climate',

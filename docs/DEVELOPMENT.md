@@ -45,6 +45,7 @@ pnpm run build
 node apps/cli/dist/main.js --direct list_devices --json
 node apps/cli/dist/main.js --direct get_climate living-hub --json
 node apps/cli/dist/main.js --direct get_room_light_level living-hub --json
+node apps/cli/dist/main.js --direct get_device_status living-curtain --json
 ```
 
 設定場所を変える場合は `SWITCHBOT_AI_CONFIG_DIR` または `--config <devices.jsonのパス>`・`--credentials <credentials.jsonのパス>` を使う。資格情報の値や実IDを引数に渡さない。`--json` はstdoutに共有契約の1結果を出し、人向け表示はstderrに出す。

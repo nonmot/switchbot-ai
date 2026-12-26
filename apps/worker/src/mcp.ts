@@ -91,6 +91,7 @@ export function createMcpHandler() {
         'list_devices',
         'get_climate',
         'get_room_light_level',
+        'get_device_status',
       ];
       if (
         config.devices.some(
@@ -110,7 +111,9 @@ export function createMcpHandler() {
                   ? 'Read climate from an allowlisted Hub 2 or Hub 3.'
                   : tool === 'get_room_light_level'
                     ? 'Read the ambient light level (1–20) from an allowlisted Hub 2.'
-                    : 'List allowlisted device aliases and verified inventory capabilities.',
+                    : tool === 'get_device_status'
+                      ? 'Read the opening percentage and battery level of an allowlisted Curtain 3.'
+                      : 'List allowlisted device aliases and verified inventory capabilities.',
             inputSchema: toolInputSchemas[tool],
             outputSchema: z
               .object({ ok: z.literal(true), result: toolResultSchemas[tool] })

@@ -38,6 +38,17 @@ async function fixture(
       content: [],
       structuredContent: { devices: [], unavailable: [] },
     }));
+    server.registerTool(
+      'get_device_status',
+      { inputSchema: { device: z.string() } },
+      async ({ device }) => ({
+        content: [],
+        structuredContent: {
+          ok: true,
+          result: { device, openPercent: 100, battery: 80 },
+        },
+      }),
+    );
     if (options.light !== false)
       server.registerTool(
         'turn_light_off',
@@ -192,6 +203,22 @@ it('runs a remote list with only public URL config and no SwitchBot files', asyn
     result: { devices: [], unavailable: [] },
   });
   expect(f.counts().tools).toBe(1);
+});
+it('reads Curtain3 status over MCP and parses the public result', async () => {
+  const f = await fixture();
+  const result = await f.run([
+    'get_device_status',
+    'curtain',
+    '--server',
+    resource,
+    '--json',
+  ]);
+  expect(result.code).toBe(0);
+  expect(result.envelope).toEqual({
+    ok: true,
+    result: { device: 'curtain', openPercent: 100, battery: 80 },
+  });
+  expect(f.counts()).toEqual({ tools: 1, lists: 0 });
 });
 it.each([
   [{ light: false }, 3, 'not_attempted', 0],

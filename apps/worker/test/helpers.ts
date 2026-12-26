@@ -118,6 +118,7 @@ export function backend(hubKind: 'hub2' | 'hub3' = 'hub3') {
         statusCode: 100,
         body: {
           deviceList: [
+            { deviceId: 'PRIVATE_CURTAIN', deviceType: 'Curtain3' },
             {
               deviceId: 'PRIVATE_HUB',
               deviceType: mode.hubType,
@@ -132,6 +133,16 @@ export function backend(hubKind: 'hub2' | 'hub3' = 'hub3') {
               deviceName: 'PRIVATE_NAME',
             },
           ],
+        },
+      });
+    if (url.endsWith('/PRIVATE_CURTAIN/status'))
+      return Response.json({
+        statusCode: 100,
+        body: {
+          deviceId: 'PRIVATE_CURTAIN',
+          deviceType: 'Curtain3',
+          slidePosition: '100',
+          battery: 5,
         },
       });
     if (url.endsWith('/PRIVATE_HUB/status'))

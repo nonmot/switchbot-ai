@@ -56,7 +56,7 @@ const response = (body: unknown, statusCode = 100, status = 200) =>
     JSON.stringify({ statusCode, body, message: 'PRIVATE_MESSAGE' }),
     { status },
   );
-async function fixture(hubKind: 'hub2' | 'hub3' = 'hub3') {
+async function fixture(hubKind: 'hub2' | 'hub3' = 'hub3', withCurtain = false) {
   const hubType = hubKind === 'hub2' ? 'Hub 2' : 'Hub 3';
   const directory = await mkdtemp(join(tmpdir(), 'switchbot-cli-'));
   files.push(directory);
@@ -66,7 +66,19 @@ async function fixture(hubKind: 'hub2' | 'hub3' = 'hub3') {
   await writeFile(
     configPath,
     JSON.stringify({
-      devices: [{ ...config.devices[0], kind: hubKind }, config.devices[1]],
+      devices: [
+        { ...config.devices[0], kind: hubKind },
+        config.devices[1],
+        ...(withCurtain
+          ? [
+              {
+                kind: 'curtain3',
+                alias: 'curtain',
+                deviceId: 'PRIVATE_CURTAIN',
+              },
+            ]
+          : []),
+      ],
     }),
     { mode: 0o600 },
   );
@@ -78,6 +90,13 @@ async function fixture(hubKind: 'hub2' | 'hub3' = 'hub3') {
   const paths = ['--config', configPath, '--credentials', credentialsPath];
   const fetcher = vi.fn<typeof fetch>(async (url) => {
     if (String(url).endsWith('/commands')) return response({});
+    if (String(url).endsWith('/PRIVATE_CURTAIN/status'))
+      return response({
+        deviceId: 'PRIVATE_CURTAIN',
+        deviceType: 'Curtain3',
+        slidePosition: 0,
+        battery: 80,
+      });
     if (String(url).endsWith('/status'))
       return response({
         deviceId: 'PRIVATE_HUB',
@@ -91,7 +110,12 @@ async function fixture(hubKind: 'hub2' | 'hub3' = 'hub3') {
       });
     return response({
       ...inventory,
-      deviceList: [{ ...inventory.deviceList[0], deviceType: hubType }],
+      deviceList: [
+        { ...inventory.deviceList[0], deviceType: hubType },
+        ...(withCurtain
+          ? [{ deviceId: 'PRIVATE_CURTAIN', deviceType: 'Curtain3' }]
+          : []),
+      ],
     });
   });
   async function run(args: string[], json = true) {
@@ -289,6 +313,21 @@ describe('CLI results, exits and secret safety', () => {
       expect(f.fetcher).toHaveBeenCalledTimes(2);
     },
   );
+  it('prints Curtain3 status in JSON and human modes', async () => {
+    const f = await fixture('hub3', true);
+    const args = ['--direct', 'get_device_status', 'curtain'];
+    expect(await f.run(args)).toMatchObject({
+      code: 0,
+      envelope: {
+        ok: true,
+        result: { device: 'curtain', openPercent: 100, battery: 80 },
+      },
+    });
+    expect((await f.run(args, false)).stderr).toBe(
+      'curtain: 100% open, battery level 80/100.\n',
+    );
+  });
+
   it('prints the Hub 2 ambient light level in JSON and human modes', async () => {
     const f = await fixture('hub2');
     const args = ['--direct', 'get_room_light_level', 'climate'];

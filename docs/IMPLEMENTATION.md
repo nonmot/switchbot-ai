@@ -126,3 +126,9 @@ Hub 2対応の最終文書レビューと最新headのCI照合の証跡は対応
 実装担当の `pnpm --filter @switchbot-ai/worker run typecheck`、`pnpm exec tsc -p tsconfig.tooling.json`、変更したTypeScriptのESLintが成功した。本節は実装担当の検証証跡を記録し、提出コミットに対応する独立レビュー・統合全体check・最新headのCI照合は同意フォームOrigin修正PR本文を参照する。配備は行っていない。
 
 主担当のクリーンな一時スナップショット（秘密ファイル・既存node_modulesなし）でも `pnpm install --frozen-lockfile` と `pnpm run check` が終了コード0。単体345件、Workers結合85件、CLI結合2件、tooling12件、coverage・format・lint・全型検査・3環境のdry-runが成功した。ローカルのstaging専用設定を使う追加dry-runも成功し、実配備は行っていない。既存stagingのhealth 200と公開origin設定の一致は読み取り専用で確認したが、修正版の実ブラウザーでの再承認は配備後に本人が確認する。
+
+## Curtain 3の状態取得
+
+- 公式の機器一覧と状態の型表はいずれも `deviceType: "Curtain3"` を定義する。状態表は `slidePosition` を文字列、`battery` を段階報告される整数として記載している。位置指定の方向は0が全開、100が全閉。 [SwitchBot APIのCurtain 3仕様](https://github.com/OpenWonderLabs/SwitchBotAPI/blob/main/devices/curtains-blinds/curtain-3.md)
+- ユーザーの実機確認では、全開時の状態応答で `slidePosition` が数値の `0` だった。実装はこれを `openPercent: 100` に変換する。全閉時の `slidePosition: 100` はモックで検証し、実機では未確認。
+- ローカル検証では整形・lint・型検査と対象の単体テスト298件が成功した。ローカル待ち受けを許可した環境で CLI と Worker の結合テスト2件が成功した。サンドボックス内の全チェックと Workers 結合テストは `127.0.0.1` の待ち受けが `EPERM` で拒否されたため、主担当の環境で `pnpm run check` を実行する。

@@ -11,12 +11,12 @@
 
 ## 本人環境の確認状況
 
-| TODO  | 確認済み                                    | 残る条件                                                                   |
-| ----- | ------------------------------------------- | -------------------------------------------------------------------------- |
-| P1-01 | 本人がHub 3所有と回答                       | ケーブル・台数・操作対象・専用OFF・アプリ設定                              |
-| P1-02 | 既存の公式仕様・無料枠調査はPLAN第6節に記録 | 本人のAI契約・スマホ経路・実CPU時間・無料枠内の運用                        |
-| P2-05 | 実機・資格情報は未設定との本人回答          | 非公開ローカル設定後、一覧・状態を先に確認し、明示した操作を試験           |
-| P3-09 | Google stagingは未設定との本人回答          | 環境を分離して設定し、本人ログイン・別人拒否・個別失効・競合を実環境で確認 |
+| TODO  | 確認済み                                           | 残る条件                                                                   |
+| ----- | -------------------------------------------------- | -------------------------------------------------------------------------- |
+| P1-01 | 2026-12-20にHub 2所有を確認（旧Hub 3記載を訂正）   | ケーブル・台数・操作対象・専用OFF・アプリ設定                              |
+| P1-02 | 既存の公式仕様・無料枠調査はPLAN第6節に記録        | 本人のAI契約・スマホ経路・実CPU時間・無料枠内の運用                        |
+| P2-05 | 2026-12-20に直接接続CLIでGETのみの温湿度取得に成功 | ケーブル・アプリ表示との比較、照明の専用OFF・実操作。機器への操作は未実施  |
+| P3-09 | Google stagingは未設定との本人回答                 | 環境を分離して設定し、本人ログイン・別人拒否・個別失効・競合を実環境で確認 |
 
 実機やGoogle設定の結果をモック結果から推測しない。P2-05・P3-09の完了には本人環境の準備と実測が必要であり、未設定のままP1〜P3全体を完了扱いにしない。秘密値をチャット・コミット・PRへ貼らない。
 
@@ -73,7 +73,7 @@ Codex・ChatGPT・Muse・スマホの本人環境、既存AI契約の費用条�
 
 ## 手動検証の再開条件
 
-1. Hub 3のセンサーケーブルと、操作候補の機器・専用OFFを確認する。個人用設定はGit除外ファイルに保存する。
+1. Hub 2の温湿度センサーケーブルと、操作候補の機器・専用OFFを確認する。個人用設定はGit除外ファイルに保存する。
 2. 直接接続CLIで一覧と状態を取得する。記録には別名と検証結果だけを残し、実ID・状態値・資格情報を公開しない。
 3. 対象と操作を本人が確認したうえで実機操作を試す。照明OFFは点灯中・消灯中の両方を確認し、API受付と実状態を分けて記録する。
 4. stagingのWorker・OAuth保存先・Secrets・Googleクライアントをproductionと分離して設定する。本人と別ユーザー、接続ごとの解除と再ログイン、コード再利用と同時更新を確認する。
@@ -98,3 +98,17 @@ CIは既存のジョブ・Node版・checkout／setup-nodeの固定SHAを維持�
 一時tooling fixtureの `package.json` にrootから読み取った正確な `packageManager` をコピーし、Corepackが既定版を選択・ダウンロードしたり、自動pinでスナップショットを書き換えたりする原因を除いた。開発手順とAGENTSは既存のバージョン管理ツールによる固定版の準備を先に示し、CorepackはNode.js 24に同梱されず、別途導入済みの場合だけ使える選択肢と明記した。依存とlockfileは変更していない。
 
 レビュー後に `COREPACK_ENABLE_AUTO_PIN=1 pnpm run test:tooling` を実行し、12件すべて成功した（終了コード0）。変更した `scripts/tooling.test.mjs` のESLint、同script・AGENTS・DEVELOPMENT・この記録のPrettier検査、`git diff --check` も成功した。全体checkは上記の主担当によるクリーン検証と区別し、この修正後は影響するtoolingと静的検査だけを再実行した。lockfileのSHA-256は修正前後で `e90f02f00112ffc86e92ecbc3f389f647c4c4f516d6a58e2658608242830d9a9` のままである。
+
+## Hub 2対応（2026-12-20）
+
+所有機器はHub 2と確認されたため、従来のHub 3所有との記載を訂正した。過去のP1〜P3・pnpm移行のテスト件数、コミット、PR・CIの証跡は当時の検証記録として保持する。主担当は実機の一覧読取による対象一致とクラウドサービス有効化を非公開で確認済み。2026-12-20に主担当がビルド済みの直接接続CLI（`runCli`）で実機の温湿度取得に成功した（終了コード0）。GETのみに制限し、機器への操作は行っていない。
+
+仕様の根拠は[公式Hub 2仕様の固定コミット](https://github.com/OpenWonderLabs/SwitchBotAPI/blob/e36d61b7817a87d2561456efda93ed55ec8b6ce3/devices/hubs/hub-2.md)（最終変更 `e36d61b7817a87d2561456efda93ed55ec8b6ce3`）。Hub 2の状態は自身と同じhubDeviceId、温度、整数湿度を持ち、onlineStatusは必須ではない。lightLevel（最大20）とversionは公開気候結果に含めない。
+
+設定と公開一覧に `hub2` を追加し、既存の `hub3` を維持した。共通ポートを `HubClimateReading`／`getHubClimate(deviceId, expectedDeviceType)` に変更した。期待機種の未指定・未対応は通信前に拒否し、一覧と状態で機種・ID・自身のHub IDを完全一致させる。照明の親は両Hubに対応し、親の機種・ID・重複・存在を再帰的に検証する。同じIDのHub 2／Hub 3差し替えも拒否する。操作の受付判定・再送禁止、依存・lockfile・署名・OAuthの処理は変更していない。
+
+自動検証ではGoogle・SwitchBotをモック化し、未定義の外部通信を拒否した。`pnpm run test:unit packages/core/src/devices.test.ts packages/switchbot/src/index.test.ts apps/cli/src/index.test.ts` は3ファイル255件成功。`pnpm run typecheck` は共通パッケージのビルド、5workspaceとtoolingの型検査を含めて成功した。`pnpm run test:integration:worker apps/worker/test/server.test.ts` は42件、`pnpm run test:integration:cli` はHub 2／Hub 3の2件が成功した。結合試験はsandboxのloopback bind制限により通常権限では起動できず、ローカルbindを許可した実行で成功した。実CLIの `runCli` から実Workerへ一覧・温湿度を要求し、両機種の正常応答、逆方向の同一ID機種差し替え、状態応答の機種不一致、操作前拒否、失効後の未送信、既存の受付／受付不明・再送なしを確認した。独立静的レビューは指摘なし。
+
+主担当は秘密ファイルと既存node_modulesを含まないクリーンなスナップショットで `pnpm install --frozen-lockfile` と `pnpm run check` を実行し、終了コード0を確認した。単体339件、Workers結合65件、CLI結合2件、tooling12件が成功した。coverage・lint・format・型検査と、development／staging／productionのWrangler dry-runも成功した。配備はしていない。
+
+Hub 2対応の最終文書レビューと最新headのCI照合の証跡は対応PR本文で管理する。提出コミット・最終レビュー・最新CIの証跡はHub 2対応PR本文に記録する。過去のPR・CI成功を今回のHub 2対応のCI結果として扱わない。ケーブル・アプリ表示との比較、照明の専用OFF・実操作、Google staging、本人のAI環境、CPU・無料枠の受け入れは未検証。P2-05とP3-09は未完了のままとする。

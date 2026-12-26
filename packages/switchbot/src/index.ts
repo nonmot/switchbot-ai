@@ -2,7 +2,8 @@ import { z } from 'zod';
 import {
   AppError,
   type CommandOutcome,
-  type Hub3Reading,
+  type HubClimateReading,
+  type HubDeviceType,
   type Inventory,
   type SwitchBotPort,
 } from '@switchbot-ai/core';
@@ -57,9 +58,10 @@ const inventorySchema = z.object({
     }),
   ),
 });
+const hubDeviceTypeSchema = z.enum(['Hub 2', 'Hub 3']);
 const readingSchema = z.object({
   deviceId: z.string().min(1),
-  deviceType: z.literal('Hub 3'),
+  deviceType: hubDeviceTypeSchema,
   hubDeviceId: z.string().min(1),
   onlineStatus: z.enum(['online', 'offline']).optional(),
   temperature: z.number().finite(),
@@ -272,8 +274,14 @@ export function createSwitchBotClient(
         infrared: result.data.infraredRemoteList,
       };
     },
-    async getHub3Climate(deviceId: string): Promise<Hub3Reading> {
-      if (!privateDeviceIdSchema.safeParse(deviceId).success)
+    async getHubClimate(
+      deviceId: string,
+      expectedDeviceType: HubDeviceType,
+    ): Promise<HubClimateReading> {
+      if (
+        !privateDeviceIdSchema.safeParse(deviceId).success ||
+        !hubDeviceTypeSchema.safeParse(expectedDeviceType).success
+      )
         throw new AppError('configuration_error');
       const result = readingSchema.safeParse(
         await read(`/devices/${encodeURIComponent(deviceId)}/status`),
@@ -281,6 +289,7 @@ export function createSwitchBotClient(
       if (
         !result.success ||
         result.data.deviceId !== deviceId ||
+        result.data.deviceType !== expectedDeviceType ||
         result.data.hubDeviceId !== deviceId
       )
         throw new AppError('invalid_response');

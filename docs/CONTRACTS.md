@@ -1,18 +1,22 @@
 # 機器と公開結果の契約
 
-初版の候補はHub 3の温湿度と、専用OFFを確認した赤外線照明。Hub 3の所有以外は実機未検証であり、実際の対象・ケーブル・API応答はP2-05で確認する。公開スキーマは `packages/contracts`、認可と機器照合は `packages/core` を正本とする。
+初版の候補はHub 2の温湿度と、専用OFFを確認した赤外線照明。2026-12-20に所有機器をHub 2と確認し、従来のHub 3所有との記載を訂正した。Hub 3にも引き続き対応する。2026-12-20に主担当が直接接続CLIでGETのみの実温湿度取得に成功し、機器への操作は行っていない。ケーブル・アプリ表示との比較、照明の専用OFF・実操作は未検証で、P2-05は未完了。公開スキーマは `packages/contracts`、認可と機器照合は `packages/core` を正本とする。
 
 ## 許可する入力
 
 `list_devices` は空の引数、`get_climate` と `turn_light_off` は `{"device":"living-hub"}` のような別名だけを受け取る。別名は非公開の機器設定で実IDと対応付ける。任意のAPIコマンド・機器ID・Hub ID・学習ボタン名を公開引数にしない。余分な引数・未登録や重複した別名・能力外操作・スコープ不足は拒否する。
 
-機器設定の例は `examples/devices.example.json`。照明の `dedicatedOffConfirmed` は既定でfalse。本人が点灯中・消灯中の両方で専用OFFを確認してから、非公開設定で許可する。トグルや任意の学習信号には置き換えない。確認済みの許可対象がなければ、P3で書込ツールを公開しない。
+機器設定の例は `examples/devices.example.json`（既定例は `kind: "hub2"`）。Hub 3には `kind: "hub3"` を使い、対応する機器IDを設定する。公開一覧のkindは `hub2`・`hub3`・`ir-light`。照明の `dedicatedOffConfirmed` は既定でfalse。本人が点灯中・消灯中の両方で専用OFFを確認してから、非公開設定で許可する。トグルや任意の学習信号には置き換えない。確認済みの許可対象がなければ、P3で書込ツールを公開しない。
 
-一覧・状態・操作前に新しい機器一覧と照合する。Hub 3は物理機器一覧、照明は赤外線一覧で機器種別・ID・親Hubを確認し、重複ID・欠落・種別変更・親の変更を拒否する。未登録機器のID・名前・状態は公開結果に含めない。照明の状態をHubの測定値から推定しない。
+一覧・状態・操作前に新しい機器一覧と照合する。Hub 2／Hub 3は物理機器一覧、照明は赤外線一覧で機器種別・ID・親Hubを確認し、重複ID・欠落・種別変更・親の変更を拒否する。未登録機器のID・名前・状態は公開結果に含めない。照明の状態をHubの測定値から推定しない。
+
+`hub2` は `deviceType: "Hub 2"`、`hub3` は `deviceType: "Hub 3"` と完全一致させる。赤外線照明の親はどちらのHubでもよいが、設定したhubAliasが指す親のID・機種を同じ一覧で再検証する。別の対応Hubへの付け替えも拒否し、照合失敗時に状態取得や操作を送信しない。
 
 ## 状態取得
 
 `get_climate` は温度（celsius）と湿度（percent）、`retrievedAt`、`observedAt` を返す。APIが測定時刻を返さないため `observedAt` はnull。`retrievedAt` を測定時刻と呼ばない。返された機器ID・Hub ID・種別・値の型と範囲を検証し、明示的にオフラインの値は現在の読み取りとして扱わない。
+
+アダプターの `getHubClimate(deviceId, expectedDeviceType)` は期待機種（`Hub 2`／`Hub 3`）を必須とし、未対応の期待機種は通信前に拒否する。アダプターとcoreの両方で応答のID・機種・自身のHub IDを照合し、温度は有限数、湿度は0〜100の整数に制限する。[公式Hub 2仕様（固定コミット）](https://github.com/OpenWonderLabs/SwitchBotAPI/blob/e36d61b7817a87d2561456efda93ed55ec8b6ce3/devices/hubs/hub-2.md)にはonlineStatusがないため、省略を許容する。値が存在する場合はonline／offlineだけを受け付け、offlineを拒否する。lightLevel（Hub 2は最大20）・version等は公開結果に含めない。
 
 ## 操作結果
 

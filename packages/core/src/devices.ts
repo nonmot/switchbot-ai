@@ -18,6 +18,8 @@ import {
 import { AppError, publicErrorCode } from './errors.js';
 import type { Inventory, Principal, SwitchBotPort } from './ports.js';
 
+const hubDeviceTypes = { hub2: 'Hub 2', hub3: 'Hub 3' } as const;
+
 type UnavailableReason = ListDevicesResult['unavailable'][number]['reason'];
 function authorize(principal: Principal, scope: Scope): void {
   if (
@@ -37,13 +39,15 @@ function inventoryReason(
     inventory.physical.filter((row) => row.deviceId === id).length +
     inventory.infrared.filter((row) => row.deviceId === id).length;
   if (count(device.deviceId) > 1) return 'duplicate_device';
-  if (device.kind === 'hub3') {
+  if (device.kind !== 'ir-light') {
     const row = inventory.physical.find(
       (row) => row.deviceId === device.deviceId,
     );
     if (!row)
       return count(device.deviceId) === 0 ? 'missing_device' : 'kind_mismatch';
-    return row.deviceType === 'Hub 3' ? undefined : 'kind_mismatch';
+    return row.deviceType === hubDeviceTypes[device.kind]
+      ? undefined
+      : 'kind_mismatch';
   }
   const row = inventory.infrared.find(
     (row) => row.deviceId === device.deviceId,
@@ -56,7 +60,7 @@ function inventoryReason(
   );
   if (
     !parent ||
-    parent.kind !== 'hub3' ||
+    parent.kind === 'ir-light' ||
     row.hubDeviceId !== parent.deviceId ||
     inventoryReason(parent, config, inventory)
   )
@@ -93,7 +97,7 @@ export function createDeviceService(input: unknown, port: SwitchBotPort) {
           devices.push({
             alias: device.alias,
             kind: device.kind,
-            readable: device.kind === 'hub3' ? ['climate'] : [],
+            readable: device.kind !== 'ir-light' ? ['climate'] : [],
             actions:
               device.kind === 'ir-light' && device.dedicatedOffConfirmed
                 ? ['turn_light_off']
@@ -110,15 +114,24 @@ export function createDeviceService(input: unknown, port: SwitchBotPort) {
       if (!parsed.success) throw new AppError('invalid_input');
       authorize(principal, 'devices:read');
       const device = target(parsed.data.device);
-      if (device.kind !== 'hub3') throw new AppError('unsupported_operation');
+      if (device.kind === 'ir-light')
+        throw new AppError('unsupported_operation');
       await validateInventory(device);
-      const reading = await port.getHub3Climate(device.deviceId);
+      const reading = await port.getHubClimate(
+        device.deviceId,
+        hubDeviceTypes[device.kind],
+      );
       if (
         reading.deviceId !== device.deviceId ||
-        reading.deviceType !== 'Hub 3' ||
-        reading.hubDeviceId !== device.deviceId
+        reading.deviceType !== hubDeviceTypes[device.kind] ||
+        reading.hubDeviceId !== device.deviceId ||
+        (reading.onlineStatus !== undefined &&
+          reading.onlineStatus !== 'online' &&
+          reading.onlineStatus !== 'offline')
       )
         throw new AppError('invalid_response');
+      if (reading.onlineStatus === 'offline')
+        throw new AppError('device_offline');
       const result = climateResultSchema.safeParse({
         device: device.alias,
         temperature: { value: reading.temperature, unit: 'celsius' },

@@ -1,6 +1,6 @@
 {
   "devices": [
-    { "kind": "hub3", "alias": "living-hub", "deviceId": "EXAMPLE_HUB_ID" },
+    { "kind": "hub2", "alias": "living-hub", "deviceId": "EXAMPLE_HUB_ID" },
     {
       "kind": "ir-light",
       "alias": "living-light",

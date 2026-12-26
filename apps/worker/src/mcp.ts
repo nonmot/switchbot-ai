@@ -103,7 +103,7 @@ export function createMcpHandler() {
               tool === 'turn_light_off'
                 ? 'Request dedicated OFF for a confirmed infrared light; physical state remains unverified.'
                 : tool === 'get_climate'
-                  ? 'Read climate from an allowlisted Hub 3.'
+                  ? 'Read climate from an allowlisted Hub 2 or Hub 3.'
                   : 'List allowlisted device aliases and verified inventory capabilities.',
             inputSchema: toolInputSchemas[tool],
             outputSchema: z

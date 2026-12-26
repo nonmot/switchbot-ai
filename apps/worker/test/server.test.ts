@@ -650,3 +650,193 @@ it('rejects callback state/code swaps between concurrent tabs sharing one browse
     ).toBe(0);
   });
 });
+
+describe.each(['hub2', 'hub3'] as const)(
+  '%s authenticated MCP regressions',
+  (hubKind) => {
+    const hubType = hubKind === 'hub2' ? 'Hub 2' : 'Hub 3';
+    const opposite = hubKind === 'hub2' ? 'Hub 3' : 'Hub 2';
+    async function configured() {
+      const mock = backend(hubKind);
+      await patchEnv({
+        DEVICE_CONFIG: JSON.stringify({
+          devices: [{ ...CONFIG.devices[0], kind: hubKind }, CONFIG.devices[1]],
+        }),
+      });
+      return mock;
+    }
+    it('lists and reads configured climate with unknown observation time, preserving dedicated OFF acceptance', async () => {
+      const mock = await configured();
+      const tokens = await login(mock, await register());
+      const client = await mcp(tokens.access_token);
+      try {
+        const list = await client.callTool({
+          name: 'list_devices',
+          arguments: {},
+        });
+        expect(
+          publicEnvelopeSchema.parse(list.structuredContent),
+        ).toMatchObject({
+          ok: true,
+          result: {
+            devices: [
+              { alias: 'climate', kind: hubKind, readable: ['climate'] },
+              { alias: 'light', kind: 'ir-light' },
+            ],
+          },
+        });
+        const climate = await client.callTool({
+          name: 'get_climate',
+          arguments: { device: 'climate' },
+        });
+        const envelope = publicEnvelopeSchema.parse(climate.structuredContent);
+        expect(envelope).toMatchObject({
+          ok: true,
+          result: {
+            device: 'climate',
+            temperature: { value: 20.5, unit: 'celsius' },
+            humidity: { value: 45, unit: 'percent' },
+            retrievedAt: expect.any(String),
+            observedAt: null,
+          },
+        });
+        expect(climate.content).toEqual([
+          { type: 'text', text: JSON.stringify(envelope) },
+        ]);
+        expect(JSON.stringify(envelope)).not.toMatch(
+          /PRIVATE_|deviceId|hubDeviceId|onlineStatus|lightLevel|version/,
+        );
+        expect(
+          (
+            await client.callTool({
+              name: 'turn_light_off',
+              arguments: { device: 'light' },
+            })
+          ).structuredContent,
+        ).toMatchObject({
+          ok: true,
+          result: {
+            status: 'accepted',
+            actualState: 'unknown',
+            stateVerified: false,
+          },
+        });
+        expect(mock.posts()).toHaveLength(1);
+      } finally {
+        await client.close();
+      }
+    });
+    it('blocks same-ID inventory model swaps and parent changes before status or POST', async () => {
+      const mock = await configured();
+      const tokens = await login(mock, await register());
+      const client = await mcp(tokens.access_token);
+      try {
+        mock.mode.hubType = opposite;
+        expect(
+          (
+            await client.callTool({
+              name: 'get_climate',
+              arguments: { device: 'climate' },
+            })
+          ).structuredContent,
+        ).toEqual({ ok: false, error: { code: 'kind_mismatch' } });
+        expect(
+          (
+            await client.callTool({
+              name: 'turn_light_off',
+              arguments: { device: 'light' },
+            })
+          ).structuredContent,
+        ).toMatchObject({
+          ok: true,
+          result: { status: 'not_attempted', reason: 'parent_mismatch' },
+        });
+        expect(
+          mock
+            .switchbotCalls()
+            .every(([url]) => String(url).endsWith('/devices')),
+        ).toBe(true);
+        mock.mode.hubType = hubType;
+        mock.mode.parentId = 'OTHER_HUB';
+        expect(
+          (
+            await client.callTool({
+              name: 'turn_light_off',
+              arguments: { device: 'light' },
+            })
+          ).structuredContent,
+        ).toMatchObject({
+          ok: true,
+          result: { status: 'not_attempted', reason: 'parent_mismatch' },
+        });
+        expect(mock.posts()).toHaveLength(0);
+      } finally {
+        await client.close();
+      }
+    });
+    it('rejects invalid status identities, model, values and offline readings', async () => {
+      const mock = await configured();
+      const tokens = await login(mock, await register());
+      const client = await mcp(tokens.access_token);
+      try {
+        for (const patch of [
+          { deviceType: opposite },
+          { deviceId: 'OTHER' },
+          { hubDeviceId: 'OTHER' },
+          { temperature: '20' },
+          { humidity: 100.5 },
+          { humidity: -1 },
+          { humidity: 101 },
+          { onlineStatus: false },
+          { onlineStatus: 'offline' },
+        ]) {
+          mock.mode.climate = patch;
+          expect(
+            (
+              await client.callTool({
+                name: 'get_climate',
+                arguments: { device: 'climate' },
+              })
+            ).structuredContent,
+          ).toEqual({
+            ok: false,
+            error: {
+              code:
+                patch.onlineStatus === 'offline'
+                  ? 'device_offline'
+                  : 'invalid_response',
+            },
+          });
+        }
+        expect(mock.posts()).toHaveLength(0);
+      } finally {
+        await client.close();
+      }
+    });
+    it('denies read-only control before any SwitchBot request', async () => {
+      const mock = await configured();
+      const tokens = await login(mock, await register(), 'devices:read');
+      const client = await mcp(tokens.access_token);
+      try {
+        expect(
+          (
+            await client.callTool({
+              name: 'turn_light_off',
+              arguments: { device: 'light' },
+            })
+          ).structuredContent,
+        ).toMatchObject({
+          ok: true,
+          result: {
+            status: 'not_attempted',
+            commandAccepted: false,
+            reason: 'access_denied',
+          },
+        });
+        expect(mock.switchbotCalls()).toHaveLength(0);
+      } finally {
+        await client.close();
+      }
+    });
+  },
+);

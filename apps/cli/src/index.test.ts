@@ -56,13 +56,20 @@ const response = (body: unknown, statusCode = 100, status = 200) =>
     JSON.stringify({ statusCode, body, message: 'PRIVATE_MESSAGE' }),
     { status },
   );
-async function fixture() {
+async function fixture(hubKind: 'hub2' | 'hub3' = 'hub3') {
+  const hubType = hubKind === 'hub2' ? 'Hub 2' : 'Hub 3';
   const directory = await mkdtemp(join(tmpdir(), 'switchbot-cli-'));
   files.push(directory);
   await chmod(directory, 0o700);
   const configPath = join(directory, 'devices.json');
   const credentialsPath = join(directory, 'credentials.json');
-  await writeFile(configPath, JSON.stringify(config), { mode: 0o600 });
+  await writeFile(
+    configPath,
+    JSON.stringify({
+      devices: [{ ...config.devices[0], kind: hubKind }, config.devices[1]],
+    }),
+    { mode: 0o600 },
+  );
   await writeFile(
     credentialsPath,
     JSON.stringify({ token: 'PRIVATE_TOKEN', secret: 'PRIVATE_SECRET' }),
@@ -75,12 +82,17 @@ async function fixture() {
       return response({
         deviceId: 'PRIVATE_HUB',
         hubDeviceId: 'PRIVATE_HUB',
-        deviceType: 'Hub 3',
+        deviceType: hubType,
+        ...(hubKind === 'hub3'
+          ? { onlineStatus: 'online' }
+          : { lightLevel: 20, version: 'V4.2' }),
         temperature: 23.5,
         humidity: 42,
-        onlineStatus: 'online',
       });
-    return response(inventory);
+    return response({
+      ...inventory,
+      deviceList: [{ ...inventory.deviceList[0], deviceType: hubType }],
+    });
   });
   async function run(args: string[], json = true) {
     let stdout = '';
@@ -259,21 +271,24 @@ describe('CLI results, exits and secret safety', () => {
       },
     });
   });
-  it('keeps retrieval time separate from unknown observation time', async () => {
-    const f = await fixture();
-    const result = await f.run(['--direct', 'get_climate', 'climate']);
-    expect(result.code).toBe(0);
-    expect(result.envelope).toMatchObject({
-      ok: true,
-      result: {
-        device: 'climate',
-        temperature: { value: 23.5, unit: 'celsius' },
-        humidity: { value: 42, unit: 'percent' },
-        observedAt: null,
-      },
-    });
-    expect(f.fetcher).toHaveBeenCalledTimes(2);
-  });
+  it.each(['hub2', 'hub3'] as const)(
+    '%s keeps retrieval time separate from unknown observation time',
+    async (hubKind) => {
+      const f = await fixture(hubKind);
+      const result = await f.run(['--direct', 'get_climate', 'climate']);
+      expect(result.code).toBe(0);
+      expect(result.envelope).toMatchObject({
+        ok: true,
+        result: {
+          device: 'climate',
+          temperature: { value: 23.5, unit: 'celsius' },
+          humidity: { value: 42, unit: 'percent' },
+          observedAt: null,
+        },
+      });
+      expect(f.fetcher).toHaveBeenCalledTimes(2);
+    },
+  );
   it('reports only API acceptance in both JSON and human modes', async () => {
     const f = await fixture();
     const json = await f.run(['--direct', 'turn_light_off', 'light']);
@@ -382,3 +397,46 @@ describe('CLI results, exits and secret safety', () => {
     expect(exitCodeFor(envelope as PublicEnvelope)).toBe(code);
   });
 });
+
+it.each(['hub2', 'hub3'] as const)(
+  '%s direct CLI blocks same-ID model swaps before status or POST',
+  async (hubKind) => {
+    const f = await fixture(hubKind);
+    const opposite = hubKind === 'hub2' ? 'Hub 3' : 'Hub 2';
+    f.fetcher.mockImplementation(async () =>
+      response({
+        ...inventory,
+        deviceList: [{ ...inventory.deviceList[0], deviceType: opposite }],
+      }),
+    );
+    const listed = await f.run(['--direct', 'list_devices']);
+    expect(listed.envelope).toMatchObject({
+      ok: true,
+      result: {
+        devices: [],
+        unavailable: [
+          { alias: 'climate', reason: 'kind_mismatch' },
+          { alias: 'light', reason: 'parent_mismatch' },
+        ],
+      },
+    });
+    expect(
+      (await f.run(['--direct', 'get_climate', 'climate'])).envelope,
+    ).toMatchObject({ ok: false, error: { code: 'kind_mismatch' } });
+    expect(
+      (await f.run(['--direct', 'turn_light_off', 'light'])).envelope,
+    ).toMatchObject({
+      ok: true,
+      result: {
+        status: 'not_attempted',
+        commandAccepted: false,
+        reason: 'parent_mismatch',
+      },
+    });
+    expect(f.fetcher).toHaveBeenCalledTimes(3);
+    for (const [url, init] of f.fetcher.mock.calls) {
+      expect(String(url)).toBe('https://api.switch-bot.com/v1.1/devices');
+      expect(init?.method).toBe('GET');
+    }
+  },
+);

@@ -1,12 +1,12 @@
 # P1〜P3 実装・検証記録
 
-確認日: 2026-12-13（日本時間）。P1基盤のローカル検証・独立レビュー・PR最新CIが成功。P2を実装中。タスクの正本は[TODO.md](TODO.md)。
+確認日: 2026-12-13（日本時間）。P1〜P3コードのローカル検証・独立レビュー・PR・CIが成功。実機とGoogle stagingの受け入れ確認は未完了。タスクの正本は[TODO.md](TODO.md)。
 
 ## 提出先と担当
 
 - 本人が既存の `origin`（`nonmot/switchbot-ai`）、現在の公開範囲、`main` を承認。GitHub APIで公開リポジトリ・ADMIN権限を確認した。
 - 既存リモートに参照がないことを `git ls-remote origin` で確認後、ローカルの文書履歴を保持して `main` をpushした。pushの秘密値検査は成功。比較先は `1b38afc466317f5782c43f6083caf14e104890fc`。
-- stacked PRの順序は `main` → `p1-foundation` → `p2-direct-cli` → `p3-auth-mcp-cli`。[P1 PR #1](https://github.com/nonmot/switchbot-ai/pull/1)を作成済み。後続PRは作成後に追記する。
+- stacked PRの順序は `main` → `p1-foundation` → `p2-direct-cli` → `p3-auth-mcp-cli`。[P1 PR #1](https://github.com/nonmot/switchbot-ai/pull/1)・[P2 PR #2](https://github.com/nonmot/switchbot-ai/pull/2)・[P3 PR #4](https://github.com/nonmot/switchbot-ai/pull/4)を[GitHub stack](https://github.com/nonmot/switchbot-ai/stack/3)に提出した。
 - Herdrの実プロセスとこの会話の親プロセスを照合し、確認したworkspace内で計画・実装・独立レビューの担当を別ペインで起動した。Codexは `--no-daemon` を使用。
 
 ## 本人環境の確認状況
@@ -28,7 +28,7 @@ P1でクリーンな `npm ci` と `npm run check` が終了コード0。Node単�
 
 固定した主要依存はHono 4.13.26、MCP SDK 1.32.2、OAuth Provider 1.4.2、Zod 4.6.7、jose 6.3.1、Wrangler 4.173.1、Workers Vitest plugin 1.11.3、Vitest 4.1.12、TypeScript 5.9.3。`compatibility_date` は2026-12-08。SDK公式の `CfWorkerJsonSchemaValidator` と `@cfworker/json-schema` 4.1.8を使い、`nodejs_compat`・unsafe-evalなしでWorkers試験とビルドを通した。OAuth発行はP1で閉じ、認証付き本機能の証明はP3へ残す。
 
-[P1 PR #1](https://github.com/nonmot/switchbot-ai/pull/1)のhead `80f3df4da566b183b196f9d73350bd03b87baa90` に対する[CI run](https://github.com/nonmot/switchbot-ai/actions/runs/49113413080)でquality・test・build・ciの全4ジョブが成功。主担当がGitHub APIでhead SHAと各結果を照合した。追加で一時領域のVitestに意図的な失敗を入れ、実際のVitest 4.1.12が終了コード1で検出することも確認した。P1-01・P1-02の本人環境と、P1-03のGoogle設定・認証手順の詳細化は引き続き未完了。
+[P1 PR #1](https://github.com/nonmot/switchbot-ai/pull/1)のhead `80f3df4da566b183b196f9d73350bd03b87baa90` に対する[CI run](https://github.com/nonmot/switchbot-ai/actions/runs/49113413080)でquality・test・build・ciの全4ジョブが成功。主担当がGitHub APIでhead SHAと各結果を照合した。追加で一時領域のVitestに意図的な失敗を入れ、実際のVitest 4.1.12が終了コード1で検出することも確認した。P1-01・P1-02の本人環境は引き続き未完了。P1-03のGoogle設定・認証手順は後述のP3で詳細化した。
 
 ## P2のローカル検証
 
@@ -36,7 +36,25 @@ P1でクリーンな `npm ci` と `npm run check` が終了コード0。Node単�
 
 独立レビューの2件（任意objectをIR受付成功としていた点、Content-Lengthによる早期拒否時の本文解放）を修正。公式に確認できる空 `body:{}` だけを受付成功にし、不正・内側の拒否・機器不一致を含む未知の形式はunknownとして保持する。本文は早期拒否でも解放し、期限切れを含め再送しない。回帰試験を追加し、再レビューで未解消の指摘なし。主担当の追加確認で未知ツール名の拒否・明示的オフライン状態・送信前失敗の型も修正した。
 
-主担当がクリーンな `npm ci`、CLI binの生成、資格情報なしの引数拒否（終了コード2）も確認した。実機・SwitchBot資格情報は使っていない。P2-05は未実施で、実機の受付・状態・専用OFFを確認済みとは扱わない。P2-01〜P2-04のPR・最新CIは作成後に追記する。
+主担当がクリーンな `npm ci`、CLI binの生成、資格情報なしの引数拒否（終了コード2）も確認した。実機・SwitchBot資格情報は使っていない。P2-05は未実施で、実機の受付・状態・専用OFFを確認済みとは扱わない。[P2 PR #2](https://github.com/nonmot/switchbot-ai/pull/2)のhead `3567d092494ae77b502ce506d482018577ef8597` に対する[CI run](https://github.com/nonmot/switchbot-ai/actions/runs/49114854630)でquality・test・build・ciが全成功。主担当がGitHub APIでhead SHAと各結果を照合した。
+
+## P3のローカル検証
+
+主担当がクリーンな `npm ci` と統合後の `npm run check` を実行し、終了コード0を確認した。Node単体234件、実Workersの結合57件、Node CLIからMiniflare上の実Workerへ接続する結合1件、tooling回帰6件が成功。format・lint・全workspace／toolingの型・coverage・依存順ビルド・development／staging／productionのWrangler dry-runを含む。全体検査後にループバックの不正URL回帰を1件追加し、単体235件・format・影響箇所のlintと型検査が成功した。配備はしていない。Worker bundleは4,421.51 KiB（gzip参考値748.87 KiB）で、CPU・無料枠内での実運用を測定した結果ではない。
+
+| 境界             | 自動検証した内容                                                                                                                                                                                                                                |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Google・ブラウザ | ローカル鍵での署名検証、issuer／audience／期限／nonce／azp、別ユーザー拒否、state・PKCE、同一ブラウザの複数タブ、元のclient／redirect／scope／resource／challengeの有効な別値への差し替え拒否                                                   |
+| OAuth保存と失効  | コード同時交換、refresh競合と古い世代の再使用、検証済みidentityと使用記録の同時保存、削除前の永続失効、削除途中の障害、接続元分離、本人・client失効設定の再確認、SQLite再起動・期限・物理削除                                                   |
+| MCP              | 公式クライアントの認証済み初期化・ツール一覧・呼出し、独立したread／controlスコープ、未確認OFFの非公開、構造化結果とテキスト一致、受付・拒否・受付不明・未実行、操作後の実時間タイムアウトと再送なし                                            |
+| CLI              | 実Workerのdiscovery・DCR・同意・Google callback・実ループバックを通るログイン、両スコープ発行、OFF受付／不正応答、片方だけのlogout。URL／issuer／client分離、0700／0600、別origin・redirect拒否、プロセス間更新、lock解放障害でも操作結果を保持 |
+| 入口・秘密値     | 公開metadataと保護経路、不正Origin403とOriginなし接続、本文／待機量の上限、キュー期限と復旧、再起動しても残る入口制限、上流・保存例外の秘匿、未定義の外部通信拒否                                                                               |
+
+独立レビューの指摘は修正・回帰検証済みで、最終レビューに未解消の指摘なし。特にProvider 1.4.2の失効時の列挙順を調べ、ライブラリが所有権を検証したOAuth grantを、保存行の物理削除より先に永続失効させる境界を追加した。ライブラリ更新時にはこの保存APIの使い方と回帰試験を再確認する。独自にOAuthトークンを発行・認証する方式へは置き換えていない。
+
+CLI結合試験は実配備のproduction設定から互換日・互換フラグだけを読み、秘密値は明示したダミーbindingに置き換える。Google／SwitchBotの応答はモックで、実Google・実機・実Cloudflareの動作を確認したとは扱わない。実ランタイムで `fetch_redirect_error` が必要と判明し、3環境の設定に追加した。
+
+[P3 PR #4](https://github.com/nonmot/switchbot-ai/pull/4)のコードhead `d153a3066504f1c62d7c2c290b3013202f439c4f` に対する[CI run](https://github.com/nonmot/switchbot-ai/actions/runs/49118615250)でquality・test・build・ciの全4ジョブが成功。主担当がhead SHAと結果を照合した。CIでは追加回帰を含む単体235件も成功。P1-03の調査・採用判断・認証手順と、P3-02〜P3-08のコード・自動検証を完了として記録する。P3-01は環境別構成と経路を実装したが、実際のWorker・Googleクライアント・Secretsは未設定。P3-09の実認証・失効・競合、P2-05の実機、P1-01／P1-02の本人環境条件を未完了のまま残す。
 
 ## P1の一次資料確認
 

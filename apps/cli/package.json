@@ -17,9 +17,11 @@
     "dist"
   ],
   "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.2",
     "@switchbot-ai/contracts": "0.0.0",
     "@switchbot-ai/core": "0.0.0",
-    "@switchbot-ai/switchbot": "0.0.0"
+    "@switchbot-ai/switchbot": "0.0.0",
+    "jose": "6.3.1"
   },
   "bin": {
     "switchbot-ai": "./dist/main.js"

@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "wrangler deploy --dry-run --outdir dist",
+    "build": "wrangler deploy --dry-run --outdir dist/development && wrangler deploy --dry-run --env staging --outdir dist/staging && wrangler deploy --dry-run --env production --outdir dist/production",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.test.json --noEmit",
     "dev": "wrangler dev"
   },
@@ -14,6 +14,7 @@
     "@modelcontextprotocol/sdk": "1.32.2",
     "@switchbot-ai/contracts": "0.0.0",
     "@switchbot-ai/core": "0.0.0",
+    "@switchbot-ai/switchbot": "0.0.0",
     "hono": "4.13.26",
     "jose": "6.3.1",
     "zod": "4.6.7"

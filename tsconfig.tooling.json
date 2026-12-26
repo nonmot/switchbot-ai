@@ -8,6 +8,8 @@
   "include": [
     "vitest.config.ts",
     "scripts/**/*.ts",
-    "apps/worker/vitest.config.ts"
+    "apps/worker/vitest.config.ts",
+    "apps/cli/test/**/*.ts",
+    "apps/cli/vitest.integration.config.ts"
   ]
 }

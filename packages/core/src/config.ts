@@ -1,0 +1,65 @@
+import { z } from 'zod';
+import { deviceAliasSchema } from '@switchbot-ai/contracts';
+import { AppError } from './errors.js';
+
+const deviceIdSchema = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/);
+const privateDeviceSchema = z.discriminatedUnion('kind', [
+  z
+    .object({
+      kind: z.literal('hub3'),
+      alias: deviceAliasSchema,
+      deviceId: deviceIdSchema,
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal('ir-light'),
+      alias: deviceAliasSchema,
+      deviceId: deviceIdSchema,
+      hubAlias: deviceAliasSchema,
+      dedicatedOffConfirmed: z.boolean().default(false),
+    })
+    .strict(),
+]);
+export const privateDeviceConfigSchema = z
+  .object({ devices: z.array(privateDeviceSchema).max(100) })
+  .strict()
+  .superRefine((config, ctx) => {
+    const aliases = new Set<string>();
+    const ids = new Set<string>();
+    for (const device of config.devices) {
+      if (aliases.has(device.alias) || ids.has(device.deviceId)) {
+        ctx.addIssue({
+          code: 'custom',
+          message: 'Duplicate configured target',
+        });
+      }
+      if (
+        config.devices.some((candidate) => candidate.deviceId === device.alias)
+      ) {
+        ctx.addIssue({
+          code: 'custom',
+          message: 'Aliases must differ from all private IDs',
+        });
+      }
+      aliases.add(device.alias);
+      ids.add(device.deviceId);
+      if (
+        device.kind === 'ir-light' &&
+        !config.devices.some(
+          (parent) =>
+            parent.kind === 'hub3' && parent.alias === device.hubAlias,
+        )
+      ) {
+        ctx.addIssue({ code: 'custom', message: 'Invalid configured parent' });
+      }
+    }
+  });
+export type PrivateDeviceConfig = z.infer<typeof privateDeviceConfigSchema>;
+export type PrivateDevice = PrivateDeviceConfig['devices'][number];
+
+export function parsePrivateDeviceConfig(input: unknown): PrivateDeviceConfig {
+  const parsed = privateDeviceConfigSchema.safeParse(input);
+  if (!parsed.success) throw new AppError('configuration_error');
+  return parsed.data;
+}

@@ -1,0 +1,375 @@
+import {
+  chmod,
+  mkdtemp,
+  readFile,
+  rm,
+  symlink,
+  writeFile,
+} from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  publicEnvelopeSchema,
+  type PublicEnvelope,
+} from '@switchbot-ai/contracts';
+import {
+  exitCodeFor,
+  formatHuman,
+  parseArgs,
+  readPrivateJson,
+  runCli,
+} from './index.js';
+
+const files: string[] = [];
+const config = {
+  devices: [
+    { kind: 'hub3', alias: 'climate', deviceId: 'PRIVATE_HUB' },
+    {
+      kind: 'ir-light',
+      alias: 'light',
+      deviceId: 'PRIVATE_IR',
+      hubAlias: 'climate',
+      dedicatedOffConfirmed: true,
+    },
+  ],
+};
+const inventory = {
+  deviceList: [
+    {
+      deviceId: 'PRIVATE_HUB',
+      deviceType: 'Hub 3',
+      deviceName: 'PRIVATE_NAME',
+    },
+  ],
+  infraredRemoteList: [
+    {
+      deviceId: 'PRIVATE_IR',
+      remoteType: 'Light',
+      hubDeviceId: 'PRIVATE_HUB',
+      deviceName: 'PRIVATE_NAME',
+    },
+  ],
+};
+const response = (body: unknown, statusCode = 100, status = 200) =>
+  new Response(
+    JSON.stringify({ statusCode, body, message: 'PRIVATE_MESSAGE' }),
+    { status },
+  );
+async function fixture() {
+  const directory = await mkdtemp(join(tmpdir(), 'switchbot-cli-'));
+  files.push(directory);
+  await chmod(directory, 0o700);
+  const configPath = join(directory, 'devices.json');
+  const credentialsPath = join(directory, 'credentials.json');
+  await writeFile(configPath, JSON.stringify(config), { mode: 0o600 });
+  await writeFile(
+    credentialsPath,
+    JSON.stringify({ token: 'PRIVATE_TOKEN', secret: 'PRIVATE_SECRET' }),
+    { mode: 0o600 },
+  );
+  const paths = ['--config', configPath, '--credentials', credentialsPath];
+  const fetcher = vi.fn<typeof fetch>(async (url) => {
+    if (String(url).endsWith('/commands')) return response({});
+    if (String(url).endsWith('/status'))
+      return response({
+        deviceId: 'PRIVATE_HUB',
+        hubDeviceId: 'PRIVATE_HUB',
+        deviceType: 'Hub 3',
+        temperature: 23.5,
+        humidity: 42,
+        onlineStatus: 'online',
+      });
+    return response(inventory);
+  });
+  async function run(args: string[], json = true) {
+    let stdout = '';
+    let stderr = '';
+    const code = await runCli(
+      [...args, ...paths, ...(json ? ['--json'] : [])],
+      {
+        stdout: (text) => {
+          stdout += text;
+        },
+        stderr: (text) => {
+          stderr += text;
+        },
+        clientOptions: { fetch: fetcher },
+      },
+    );
+    return {
+      code,
+      stdout,
+      stderr,
+      envelope: json
+        ? publicEnvelopeSchema.parse(JSON.parse(stdout))
+        : undefined,
+    };
+  }
+  return { directory, configPath, credentialsPath, fetcher, run };
+}
+afterEach(async () => {
+  vi.restoreAllMocks();
+  vi.unstubAllEnvs();
+  for (const path of files.splice(0))
+    await rm(path, { recursive: true, force: true });
+});
+
+describe('explicit direct CLI parsing', () => {
+  it('uses fixed tool names and aliases', () => {
+    expect(parseArgs(['--direct', 'get_climate', 'climate', '--json'])).toEqual(
+      {
+        mode: 'direct',
+        tool: 'get_climate',
+        input: { device: 'climate' },
+        json: true,
+      },
+    );
+    expect(parseArgs(['list_devices', '--direct']).input).toEqual({});
+  });
+  it.each(
+    [
+      [],
+      ['list_devices'],
+      ['--direct', 'raw_command', 'light'],
+      ['--direct', 'get_climate'],
+      ['--direct', 'get_climate', 'two names'],
+      ['--direct', 'list_devices', 'climate'],
+      ['--direct', '--token', 'SECRET', 'list_devices'],
+      ['--direct', '--secret', 'SECRET', 'list_devices'],
+      ['--direct', '--device-id', 'PRIVATE_IR', 'turn_light_off'],
+      ['--direct', '--direct', 'list_devices'],
+      ['--direct', 'list_devices', '--config'],
+      ['--direct', 'get_climate', 'climate', '--command', 'toggle'],
+    ].map((args) => ({ args })),
+  )('rejects unsupported/ambiguous arguments $args', ({ args }) =>
+    expect(() => parseArgs(args)).toThrow('invalid_input'),
+  );
+  it('does not read private files or call fetch without explicit direct mode', async () => {
+    const fetcher = vi.fn<typeof fetch>();
+    let output = '';
+    expect(
+      await runCli(['list_devices', '--json'], {
+        stdout: (text) => {
+          output += text;
+        },
+        clientOptions: { fetch: fetcher },
+      }),
+    ).toBe(2);
+    expect(JSON.parse(output)).toEqual({
+      ok: false,
+      error: { code: 'invalid_input' },
+    });
+    expect(fetcher).not.toHaveBeenCalled();
+  });
+});
+
+describe('private configuration file boundary', () => {
+  it('reads owner-private regular files without modifying them', async () => {
+    const f = await fixture();
+    expect(await readPrivateJson(f.configPath)).toEqual(config);
+    expect(await readFile(f.configPath, 'utf8')).toBe(JSON.stringify(config));
+  });
+  it.each([0o644, 0o640, 0o660, 0o700])(
+    'rejects file permissions %s',
+    async (mode) => {
+      const f = await fixture();
+      await chmod(f.credentialsPath, mode);
+      const result = await f.run(['--direct', 'list_devices']);
+      expect(result.code).toBe(2);
+      expect(result.envelope).toEqual({
+        ok: false,
+        error: { code: 'configuration_error' },
+      });
+      expect(f.fetcher).not.toHaveBeenCalled();
+      expect(result.stdout).not.toMatch(/PRIVATE_/);
+    },
+  );
+  it('rejects a loose parent directory', async () => {
+    const f = await fixture();
+    await chmod(f.directory, 0o755);
+    await expect(readPrivateJson(f.credentialsPath)).rejects.toThrow(
+      'configuration_error',
+    );
+    expect(f.fetcher).not.toHaveBeenCalled();
+  });
+  it('rejects symlink files and symlink parents', async () => {
+    const f = await fixture();
+    const linked = join(f.directory, 'linked.json');
+    await symlink(f.credentialsPath, linked);
+    await expect(readPrivateJson(linked)).rejects.toThrow(
+      'configuration_error',
+    );
+    const parentLink = `${f.directory}-link`;
+    files.push(parentLink);
+    await symlink(f.directory, parentLink);
+    await expect(
+      readPrivateJson(join(parentLink, 'credentials.json')),
+    ).rejects.toThrow('configuration_error');
+  });
+  it.each(['PRIVATE_BROKEN_JSON', 'x'.repeat(65_537)])(
+    'bounds and sanitizes file parsing failures',
+    async (content) => {
+      const f = await fixture();
+      await writeFile(f.credentialsPath, content);
+      const result = await f.run(['--direct', 'list_devices']);
+      expect(result.envelope).toEqual({
+        ok: false,
+        error: { code: 'configuration_error' },
+      });
+      expect(result.stdout + result.stderr).not.toMatch(/PRIVATE_|BROKEN/);
+      expect(f.fetcher).not.toHaveBeenCalled();
+    },
+  );
+  it('rejects invalid allowlists before any network call', async () => {
+    const f = await fixture();
+    await writeFile(
+      f.configPath,
+      JSON.stringify({ devices: [config.devices[0], config.devices[0]] }),
+    );
+    expect((await f.run(['--direct', 'list_devices'])).code).toBe(2);
+    expect(f.fetcher).not.toHaveBeenCalled();
+  });
+});
+
+describe('CLI results, exits and secret safety', () => {
+  it('prints one validated list envelope with no names/IDs/credentials', async () => {
+    const f = await fixture();
+    const result = await f.run(['--direct', 'list_devices']);
+    expect(result.code).toBe(0);
+    expect(result.stderr).toBe('');
+    expect(result.stdout.trim().split('\n')).toHaveLength(1);
+    expect(result.stdout).not.toMatch(
+      /PRIVATE_|deviceId|hubDeviceId|deviceName|commandId/,
+    );
+    expect(result.envelope).toMatchObject({
+      ok: true,
+      result: {
+        devices: [{ alias: 'climate' }, { alias: 'light' }],
+        unavailable: [],
+      },
+    });
+  });
+  it('keeps retrieval time separate from unknown observation time', async () => {
+    const f = await fixture();
+    const result = await f.run(['--direct', 'get_climate', 'climate']);
+    expect(result.code).toBe(0);
+    expect(result.envelope).toMatchObject({
+      ok: true,
+      result: {
+        device: 'climate',
+        temperature: { value: 23.5, unit: 'celsius' },
+        humidity: { value: 42, unit: 'percent' },
+        observedAt: null,
+      },
+    });
+    expect(f.fetcher).toHaveBeenCalledTimes(2);
+  });
+  it('reports only API acceptance in both JSON and human modes', async () => {
+    const f = await fixture();
+    const json = await f.run(['--direct', 'turn_light_off', 'light']);
+    expect(json.code).toBe(0);
+    expect(json.envelope).toMatchObject({
+      ok: true,
+      result: {
+        status: 'accepted',
+        commandAccepted: true,
+        actualState: 'unknown',
+        stateVerified: false,
+      },
+    });
+    const human = await f.run(['--direct', 'turn_light_off', 'light'], false);
+    expect(human.code).toBe(json.code);
+    expect(human.stdout).toBe('');
+    expect(human.stderr).toContain('API accepted; actual state unverified');
+    expect(human.stderr).not.toMatch(/PRIVATE_|sent|done|turned off/i);
+  });
+  it('keeps a malformed post response unknown with exit 5, without retry/fallback', async () => {
+    const f = await fixture();
+    f.fetcher.mockImplementation(async (url) =>
+      String(url).endsWith('/commands')
+        ? new Response('PRIVATE_INVALID_JSON')
+        : response(inventory),
+    );
+    const result = await f.run(['--direct', 'turn_light_off', 'light']);
+    expect(result.code).toBe(5);
+    expect(result.envelope).toMatchObject({
+      ok: true,
+      result: { status: 'unknown', commandAccepted: null },
+    });
+    expect(
+      f.fetcher.mock.calls.filter(([, init]) => init?.method === 'POST'),
+    ).toHaveLength(1);
+    const text = formatHuman(result.envelope!);
+    expect(text).toContain(
+      'device may have acted; check physically before issuing another command',
+    );
+    expect(text).not.toMatch(/PRIVATE_/);
+  });
+  it('uses exit 4 for explicit upstream refusal and does not retry', async () => {
+    const f = await fixture();
+    f.fetcher.mockImplementation(async (url) =>
+      String(url).endsWith('/commands')
+        ? response({}, 161)
+        : response(inventory),
+    );
+    const result = await f.run(['--direct', 'turn_light_off', 'light']);
+    expect(result.code).toBe(4);
+    expect(result.envelope).toMatchObject({
+      ok: true,
+      result: {
+        status: 'rejected',
+        commandAccepted: false,
+        reason: 'device_offline',
+      },
+    });
+    expect(
+      f.fetcher.mock.calls.filter(([, init]) => init?.method === 'POST'),
+    ).toHaveLength(1);
+  });
+  it('never posts for disabled or unregistered targets', async () => {
+    const f = await fixture();
+    await writeFile(
+      f.configPath,
+      JSON.stringify({
+        devices: [
+          config.devices[0],
+          { ...config.devices[1], dedicatedOffConfirmed: false },
+        ],
+      }),
+    );
+    expect((await f.run(['--direct', 'turn_light_off', 'light'])).code).toBe(3);
+    expect((await f.run(['--direct', 'turn_light_off', 'missing'])).code).toBe(
+      3,
+    );
+    expect(f.fetcher).not.toHaveBeenCalled();
+  });
+  it('does not use stale data or alternate paths after a failed read', async () => {
+    const f = await fixture();
+    f.fetcher.mockRejectedValue(new Error('PRIVATE_TOKEN'));
+    const result = await f.run(['--direct', 'get_climate', 'climate']);
+    expect(result.code).toBe(4);
+    expect(result.envelope).toEqual({
+      ok: false,
+      error: { code: 'network_error' },
+    });
+    expect(result.stdout + result.stderr).not.toMatch(/PRIVATE_/);
+    expect(f.fetcher).toHaveBeenCalledOnce();
+  });
+  it('reports unavailable inventory as exit 4 using aliases only', async () => {
+    const f = await fixture();
+    f.fetcher.mockResolvedValue(
+      response({ deviceList: [], infraredRemoteList: [] }),
+    );
+    const result = await f.run(['--direct', 'list_devices']);
+    expect(result.code).toBe(4);
+    expect(result.stdout).not.toMatch(/PRIVATE_/);
+  });
+  it.each([
+    [{ ok: false, error: { code: 'access_denied' } }, 3],
+    [{ ok: false, error: { code: 'invalid_input' } }, 2],
+    [{ ok: false, error: { code: 'access_denied_or_quota' } }, 4],
+  ] as const)('keeps public error exits stable', (envelope, code) => {
+    expect(exitCodeFor(envelope as PublicEnvelope)).toBe(code);
+  });
+});

@@ -7,6 +7,9 @@ export default defineConfig({
       '@switchbot-ai/contracts': fileURLToPath(
         new URL('./packages/contracts/src/index.ts', import.meta.url),
       ),
+      '@switchbot-ai/switchbot': fileURLToPath(
+        new URL('./packages/switchbot/src/index.ts', import.meta.url),
+      ),
       '@switchbot-ai/core': fileURLToPath(
         new URL('./packages/core/src/index.ts', import.meta.url),
       ),

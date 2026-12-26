@@ -9,6 +9,7 @@ import {
   externalJson,
   GOOGLE_JWKS,
   readBounded,
+  secureResponse,
 } from '../src/security.js';
 import { SqliteKV } from '../src/sqlite-kv.js';
 import { authorityStub, backend, ORIGIN, resetAuthority } from './helpers.js';
@@ -17,6 +18,40 @@ afterEach(() => {
   vi.restoreAllMocks();
   vi.useRealTimers();
 });
+
+it.each(['unsafe-url', 'same-origin', 'no-referrer'])(
+  'overwrites an incoming %s referrer policy with the trusted option or private default',
+  async (incomingPolicy) => {
+    for (const referrerPolicy of [
+      undefined,
+      'no-referrer',
+      'same-origin',
+    ] as const) {
+      const response = secureResponse(
+        new Response('fixture', {
+          status: 201,
+          headers: {
+            'Referrer-Policy': incomingPolicy,
+            'Cache-Control': 'public',
+          },
+        }),
+        referrerPolicy === undefined ? undefined : { referrerPolicy },
+      );
+      expect(response.headers.get('Referrer-Policy')).toBe(
+        referrerPolicy ?? 'no-referrer',
+      );
+      expect(response.headers.get('Cache-Control')).toBe('no-store');
+      expect(response.headers.get('Pragma')).toBe('no-cache');
+      expect(response.headers.get('Content-Security-Policy')).toContain(
+        "form-action 'self'",
+      );
+      expect(response.headers.get('X-Frame-Options')).toBe('DENY');
+      expect(response.headers.get('X-Content-Type-Options')).toBe('nosniff');
+      expect(response.status).toBe(201);
+      expect(await response.text()).toBe('fixture');
+    }
+  },
+);
 
 it('bounds oversized ingress and recovers the authority queue', async () => {
   const response = await SELF.fetch(`${ORIGIN}/oauth/register`, {

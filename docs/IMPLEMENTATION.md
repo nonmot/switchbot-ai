@@ -112,3 +112,17 @@ CIは既存のジョブ・Node版・checkout／setup-nodeの固定SHAを維持�
 主担当は秘密ファイルと既存node_modulesを含まないクリーンなスナップショットで `pnpm install --frozen-lockfile` と `pnpm run check` を実行し、終了コード0を確認した。単体339件、Workers結合65件、CLI結合2件、tooling12件が成功した。coverage・lint・format・型検査と、development／staging／productionのWrangler dry-runも成功した。配備はしていない。
 
 Hub 2対応の最終文書レビューと最新headのCI照合の証跡は対応PR本文で管理する。提出コミット・最終レビュー・最新CIの証跡はHub 2対応PR本文に記録する。過去のPR・CI成功を今回のHub 2対応のCI結果として扱わない。ケーブル・アプリ表示との比較、照明の専用OFF・実操作、Google staging、本人のAI環境、CPU・無料枠の受け入れは未検証。P2-05とP3-09は未完了のままとする。
+
+## 同意フォームのOriginとReferrer-Policy（2026-12-20）
+
+[WHATWG FetchのOriginヘッダー追加手順](https://fetch.spec.whatwg.org/#append-a-request-origin-header)では、非CORSのGET／HEAD以外の要求で `no-referrer` を使うと、送信するOriginは `null` になる。`same-origin` は送信先が同一originならそのoriginを保持する。同意HTMLにも一律適用していた `no-referrer` と、`POST /authorize` の正確なOrigin一致検証の組み合わせを修正した。実ユーザーのブラウザーで起きた問題の原因を確定した記録ではない。
+
+`secureResponse` に型付きのpolicy指定を追加し、既定値は `no-referrer` のまま、入力応答の任意のReferrer-Policyを必ず上書きする。authorityのブラウザー応答処理だけが、`GET /authorize` のstatus 200かつ `text/html` の応答に `same-origin` を指定する。POST・HEAD・他経路・エラー・Googleへの遷移・同意拒否の遷移・callback成功／失敗・APIは `no-referrer` を保持する。Cache-Control、Pragma、CSP、frame拒否、nosniffも維持した。POSTのOrigin完全一致検証は変更せず、`null`・欠落・foreignは403で拒否する。依存、lockfile、OAuthのスコープやプロトコル処理は変更していない。
+
+回帰試験は実エンドポイントで配信された同意HTMLのURL・form action・handle・Referrer-Policyを読み、上記仕様の限定モデルからフォームPOSTのOriginを導いてcookie jar付きで送信する。Workerヘルパーの無条件Origin上書きを削除し、明示的な不正Originと欠落も実際のエンドポイントへ渡す。CLIと実Workerの相互接続試験も同じモデルを使い、issuer固定のOriginを無条件に送らない。これはpolicy由来のフォームモデルであり、ネイティブブラウザーによる実証ではない。CUAでネイティブブラウザーを利用できず、実ブラウザーでの再現・修正確認は行っていない。
+
+本体修正前に `pnpm run test:integration:worker apps/worker/test/consent.test.ts` を実行し、`served policy: no-referrer; modeled Origin: null: expected 403 to be 302` の1件失敗（終了コード1）を確認した。本体修正後は `pnpm run test:integration:worker` が6ファイル85件、`pnpm run test:integration:cli apps/cli/test/worker-interop.integration.test.ts` がHub 2／Hub 3の2件、`pnpm run test:unit scripts/consent-form-model.test.ts` が6件成功した。承認のGoogle向け302と再送拒否、拒否の302と再送拒否、不正Origin拒否後の正しい承認、別ブラウザー拒否、callback成功／失敗、他経路のprivacyヘッダー、入力policyの上書きを検証した。Google・SwitchBotはモックであり、実サービスへの認証や実機操作は行っていない。Workers／CLI相互接続試験はMiniflareのloopback bind制限外で実行した。
+
+実装担当の `pnpm --filter @switchbot-ai/worker run typecheck`、`pnpm exec tsc -p tsconfig.tooling.json`、変更したTypeScriptのESLintが成功した。本節は実装担当の検証証跡を記録し、提出コミットに対応する独立レビュー・統合全体check・最新headのCI照合は同意フォームOrigin修正PR本文を参照する。配備は行っていない。
+
+主担当のクリーンな一時スナップショット（秘密ファイル・既存node_modulesなし）でも `pnpm install --frozen-lockfile` と `pnpm run check` が終了コード0。単体345件、Workers結合85件、CLI結合2件、tooling12件、coverage・format・lint・全型検査・3環境のdry-runが成功した。ローカルのstaging専用設定を使う追加dry-runも成功し、実配備は行っていない。既存stagingのhealth 200と公開origin設定の一致は読み取り専用で確認したが、修正版の実ブラウザーでの再承認は配備後に本人が確認する。

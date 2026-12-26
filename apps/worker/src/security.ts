@@ -72,7 +72,13 @@ export async function pkceChallenge(verifier: string): Promise<string> {
     .replaceAll('/', '_')
     .replace(/=+$/, '');
 }
-export function secureResponse(response: Response): Response {
+export interface SecureResponseOptions {
+  referrerPolicy?: 'no-referrer' | 'same-origin';
+}
+export function secureResponse(
+  response: Response,
+  { referrerPolicy = 'no-referrer' }: SecureResponseOptions = {},
+): Response {
   const headers = new Headers(response.headers);
   headers.set('Cache-Control', 'no-store');
   headers.set('Pragma', 'no-cache');
@@ -82,7 +88,7 @@ export function secureResponse(response: Response): Response {
   );
   headers.set('X-Frame-Options', 'DENY');
   headers.set('X-Content-Type-Options', 'nosniff');
-  headers.set('Referrer-Policy', 'no-referrer');
+  headers.set('Referrer-Policy', referrerPolicy);
   return new Response(response.body, {
     status: response.status,
     statusText: response.statusText,

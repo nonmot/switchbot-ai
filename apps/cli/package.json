@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "tsc -p tsconfig.build.json",
+    "build": "tsc -p tsconfig.build.json && node -e \"require('node:fs').chmodSync('dist/main.js', 0o755)\"",
     "typecheck": "tsc --noEmit"
   },
   "exports": {
@@ -14,7 +14,23 @@
     }
   },
   "files": [
-    "dist"
+    "dist/args.js",
+    "dist/args.d.ts",
+    "dist/bootstrap-owner.js",
+    "dist/bootstrap-owner.d.ts",
+    "dist/index.js",
+    "dist/index.d.ts",
+    "dist/oauth-client.js",
+    "dist/oauth-client.d.ts",
+    "dist/output.js",
+    "dist/output.d.ts",
+    "dist/private-config.js",
+    "dist/private-config.d.ts",
+    "dist/remote.js",
+    "dist/remote.d.ts",
+    "dist/token-store.js",
+    "dist/token-store.d.ts",
+    "dist/main.js"
   ],
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.2",

@@ -9,11 +9,19 @@ export interface Inventory {
   infrared: { deviceId: string; remoteType: string; hubDeviceId: string }[];
 }
 export type HubDeviceType = 'Hub 2' | 'Hub 3';
-export interface HubStatus {
+export interface DeviceStatus {
   deviceId: string;
+  deviceType: HubDeviceType | 'Curtain3';
+  onlineStatus?: 'online' | 'offline' | undefined;
+}
+export interface CurtainStatusReading extends DeviceStatus {
+  deviceType: 'Curtain3';
+  slidePosition: number;
+  battery: number;
+}
+export interface HubStatus extends DeviceStatus {
   deviceType: HubDeviceType;
   hubDeviceId: string;
-  onlineStatus?: 'online' | 'offline' | undefined;
 }
 export interface HubClimateReading extends HubStatus {
   temperature: number;
@@ -35,5 +43,6 @@ export interface SwitchBotPort {
     expectedDeviceType: HubDeviceType,
   ): Promise<HubClimateReading>;
   getHubLightLevel(deviceId: string): Promise<HubLightReading>;
+  getCurtainStatus(deviceId: string): Promise<CurtainStatusReading>;
   turnLightOff(deviceId: string): Promise<CommandOutcome>;
 }

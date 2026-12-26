@@ -1,5 +1,7 @@
 import {
   climateResultSchema,
+  deviceStatusResultSchema,
+  type DeviceStatusResult,
   roomLightLevelResultSchema,
   type RoomLightLevelResult,
   toolInputSchemas,
@@ -19,6 +21,7 @@ import {
 } from './config.js';
 import { AppError, publicErrorCode } from './errors.js';
 import type {
+  DeviceStatus,
   HubDeviceType,
   HubStatus,
   Inventory,
@@ -26,7 +29,11 @@ import type {
   SwitchBotPort,
 } from './ports.js';
 
-const hubDeviceTypes = { hub2: 'Hub 2', hub3: 'Hub 3' } as const;
+const physicalDeviceTypes = {
+  hub2: 'Hub 2',
+  hub3: 'Hub 3',
+  curtain3: 'Curtain3',
+} as const;
 
 type UnavailableReason = ListDevicesResult['unavailable'][number]['reason'];
 function authorize(principal: Principal, scope: Scope): void {
@@ -53,7 +60,7 @@ function inventoryReason(
     );
     if (!row)
       return count(device.deviceId) === 0 ? 'missing_device' : 'kind_mismatch';
-    return row.deviceType === hubDeviceTypes[device.kind]
+    return row.deviceType === physicalDeviceTypes[device.kind]
       ? undefined
       : 'kind_mismatch';
   }
@@ -68,7 +75,7 @@ function inventoryReason(
   );
   if (
     !parent ||
-    parent.kind === 'ir-light' ||
+    (parent.kind !== 'hub2' && parent.kind !== 'hub3') ||
     row.hubDeviceId !== parent.deviceId ||
     inventoryReason(parent, config, inventory)
   )
@@ -76,21 +83,29 @@ function inventoryReason(
   return undefined;
 }
 
-function validateHubStatus(
-  reading: HubStatus,
+function validateDeviceStatus(
+  reading: DeviceStatus,
   deviceId: string,
-  deviceType: HubDeviceType,
+  deviceType: DeviceStatus['deviceType'],
 ): void {
   if (
     reading.deviceId !== deviceId ||
     reading.deviceType !== deviceType ||
-    reading.hubDeviceId !== deviceId ||
     (reading.onlineStatus !== undefined &&
       reading.onlineStatus !== 'online' &&
       reading.onlineStatus !== 'offline')
   )
     throw new AppError('invalid_response');
   if (reading.onlineStatus === 'offline') throw new AppError('device_offline');
+}
+
+function validateHubStatus(
+  reading: HubStatus,
+  deviceId: string,
+  deviceType: HubDeviceType,
+): void {
+  if (reading.hubDeviceId !== deviceId) throw new AppError('invalid_response');
+  validateDeviceStatus(reading, deviceId, deviceType);
 }
 
 export function createDeviceService(input: unknown, port: SwitchBotPort) {
@@ -122,7 +137,12 @@ export function createDeviceService(input: unknown, port: SwitchBotPort) {
           devices.push({
             alias: device.alias,
             kind: device.kind,
-            readable: device.kind !== 'ir-light' ? ['climate'] : [],
+            readable:
+              device.kind === 'curtain3'
+                ? ['status']
+                : device.kind === 'ir-light'
+                  ? []
+                  : ['climate'],
             actions:
               device.kind === 'ir-light' && device.dedicatedOffConfirmed
                 ? ['turn_light_off']
@@ -139,14 +159,18 @@ export function createDeviceService(input: unknown, port: SwitchBotPort) {
       if (!parsed.success) throw new AppError('invalid_input');
       authorize(principal, 'devices:read');
       const device = target(parsed.data.device);
-      if (device.kind === 'ir-light')
+      if (device.kind !== 'hub2' && device.kind !== 'hub3')
         throw new AppError('unsupported_operation');
       await validateInventory(device);
       const reading = await port.getHubClimate(
         device.deviceId,
-        hubDeviceTypes[device.kind],
+        physicalDeviceTypes[device.kind],
       );
-      validateHubStatus(reading, device.deviceId, hubDeviceTypes[device.kind]);
+      validateHubStatus(
+        reading,
+        device.deviceId,
+        physicalDeviceTypes[device.kind],
+      );
       const result = climateResultSchema.safeParse({
         device: device.alias,
         temperature: { value: reading.temperature, unit: 'celsius' },
@@ -168,10 +192,35 @@ export function createDeviceService(input: unknown, port: SwitchBotPort) {
       if (device.kind !== 'hub2') throw new AppError('unsupported_operation');
       await validateInventory(device);
       const reading = await port.getHubLightLevel(device.deviceId);
-      validateHubStatus(reading, device.deviceId, hubDeviceTypes.hub2);
+      validateHubStatus(reading, device.deviceId, physicalDeviceTypes.hub2);
       const result = roomLightLevelResultSchema.safeParse({
         device: device.alias,
         lightLevel: reading.lightLevel,
+      });
+      if (!result.success) throw new AppError('invalid_response');
+      return result.data;
+    },
+    async getDeviceStatus(
+      principal: Principal,
+      input: unknown,
+    ): Promise<DeviceStatusResult> {
+      const parsed = toolInputSchemas.get_device_status.safeParse(input);
+      if (!parsed.success) throw new AppError('invalid_input');
+      authorize(principal, 'devices:read');
+      const device = target(parsed.data.device);
+      if (device.kind !== 'curtain3')
+        throw new AppError('unsupported_operation');
+      await validateInventory(device);
+      const reading = await port.getCurtainStatus(device.deviceId);
+      validateDeviceStatus(
+        reading,
+        device.deviceId,
+        physicalDeviceTypes.curtain3,
+      );
+      const result = deviceStatusResultSchema.safeParse({
+        device: device.alias,
+        openPercent: 100 - reading.slidePosition,
+        battery: reading.battery,
       });
       if (!result.success) throw new AppError('invalid_response');
       return result.data;
@@ -236,6 +285,8 @@ export async function executeTool<K extends ToolName>(
         ? await service.getClimate(principal, input)
         : tool === 'get_room_light_level'
           ? await service.getRoomLightLevel(principal, input)
-          : await service.turnLightOff(principal, input);
+          : tool === 'get_device_status'
+            ? await service.getDeviceStatus(principal, input)
+            : await service.turnLightOff(principal, input);
   return result as ToolResultMap[K];
 }

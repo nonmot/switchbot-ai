@@ -15,6 +15,7 @@ export const toolNameSchema = z.enum([
   'list_devices',
   'get_climate',
   'get_room_light_level',
+  'get_device_status',
   'turn_light_off',
 ]);
 export type ToolName = z.infer<typeof toolNameSchema>;
@@ -23,6 +24,7 @@ export const toolInputSchemas = {
   list_devices: z.object({}).strict(),
   get_climate: z.object({ device: deviceAliasSchema }).strict(),
   get_room_light_level: z.object({ device: deviceAliasSchema }).strict(),
+  get_device_status: z.object({ device: deviceAliasSchema }).strict(),
   turn_light_off: z.object({ device: deviceAliasSchema }).strict(),
 } as const;
 
@@ -54,8 +56,8 @@ export const publicErrorSchema = z
 export const deviceSummarySchema = z
   .object({
     alias: deviceAliasSchema,
-    kind: z.enum(['hub2', 'hub3', 'ir-light']),
-    readable: z.array(z.literal('climate')),
+    kind: z.enum(['hub2', 'hub3', 'curtain3', 'ir-light']),
+    readable: z.array(z.enum(['climate', 'status'])),
     actions: z.array(z.literal('turn_light_off')),
   })
   .strict();
@@ -105,6 +107,16 @@ export const roomLightLevelResultSchema = z
   .strict();
 export type RoomLightLevelResult = z.infer<typeof roomLightLevelResultSchema>;
 
+const percentSchema = z.number().int().min(0).max(100);
+export const deviceStatusResultSchema = z
+  .object({
+    device: deviceAliasSchema,
+    openPercent: percentSchema,
+    battery: percentSchema,
+  })
+  .strict();
+export type DeviceStatusResult = z.infer<typeof deviceStatusResultSchema>;
+
 const operationBase = {
   device: deviceAliasSchema,
   action: z.literal('turn_light_off'),
@@ -149,6 +161,7 @@ export const toolResultSchemas = {
   list_devices: listDevicesResultSchema,
   get_climate: climateResultSchema,
   get_room_light_level: roomLightLevelResultSchema,
+  get_device_status: deviceStatusResultSchema,
   turn_light_off: operationResultSchema,
 } as const;
 export type ToolInputMap = {
@@ -166,6 +179,7 @@ export const publicEnvelopeSchema = z.discriminatedUnion('ok', [
         listDevicesResultSchema,
         climateResultSchema,
         roomLightLevelResultSchema,
+        deviceStatusResultSchema,
         operationResultSchema,
       ]),
     })

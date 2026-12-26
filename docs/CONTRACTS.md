@@ -4,7 +4,7 @@
 
 ## 許可する入力
 
-`list_devices` は空の引数、`get_climate` と `turn_light_off` は `{"device":"living-hub"}` のような別名だけを受け取る。別名は非公開の機器設定で実IDと対応付ける。任意のAPIコマンド・機器ID・Hub ID・学習ボタン名を公開引数にしない。余分な引数・未登録や重複した別名・能力外操作・スコープ不足は拒否する。
+`list_devices` は空の引数、`get_climate`、`get_room_light_level`、`turn_light_off` は `{"device":"living-hub"}` のような別名だけを受け取る。別名は非公開の機器設定で実IDと対応付ける。任意のAPIコマンド・機器ID・Hub ID・学習ボタン名を公開引数にしない。余分な引数・未登録や重複した別名・能力外操作・スコープ不足は拒否する。
 
 機器設定の例は `examples/devices.example.json`（既定例は `kind: "hub2"`）。Hub 3には `kind: "hub3"` を使い、対応する機器IDを設定する。公開一覧のkindは `hub2`・`hub3`・`ir-light`。照明の `dedicatedOffConfirmed` は既定でfalse。本人が点灯中・消灯中の両方で専用OFFを確認してから、非公開設定で許可する。トグルや任意の学習信号には置き換えない。確認済みの許可対象がなければ、P3で書込ツールを公開しない。
 
@@ -16,7 +16,9 @@
 
 `get_climate` は温度（celsius）と湿度（percent）、`retrievedAt`、`observedAt` を返す。APIが測定時刻を返さないため `observedAt` はnull。`retrievedAt` を測定時刻と呼ばない。返された機器ID・Hub ID・種別・値の型と範囲を検証し、明示的にオフラインの値は現在の読み取りとして扱わない。
 
-アダプターの `getHubClimate(deviceId, expectedDeviceType)` は期待機種（`Hub 2`／`Hub 3`）を必須とし、未対応の期待機種は通信前に拒否する。アダプターとcoreの両方で応答のID・機種・自身のHub IDを照合し、温度は有限数、湿度は0〜100の整数に制限する。[公式Hub 2仕様（固定コミット）](https://github.com/OpenWonderLabs/SwitchBotAPI/blob/e36d61b7817a87d2561456efda93ed55ec8b6ce3/devices/hubs/hub-2.md)にはonlineStatusがないため、省略を許容する。値が存在する場合はonline／offlineだけを受け付け、offlineを拒否する。lightLevel（Hub 2は最大20）・version等は公開結果に含めない。
+アダプターの `getHubClimate(deviceId, expectedDeviceType)` は期待機種（`Hub 2`／`Hub 3`）を必須とし、未対応の期待機種は通信前に拒否する。アダプターとcoreの両方で応答のID・機種・自身のHub IDを照合し、温度は有限数、湿度は0〜100の整数に制限する。[公式Hub 2仕様（固定コミット）](https://github.com/OpenWonderLabs/SwitchBotAPI/blob/e36d61b7817a87d2561456efda93ed55ec8b6ce3/devices/hubs/hub-2.md)にはonlineStatusがないため、省略を許容する。値が存在する場合はonline／offlineだけを受け付け、offlineを拒否する。`get_climate` の公開結果は温湿度と時刻情報に限る。
+
+`get_room_light_level` は `devices:read` を要求し、許可リスト上のHub 2の別名と明るさを `{"device":"living-hub","lightLevel":12}` の形で返す。`lightLevel` はAPIが返す1〜20の整数の段階値で、単位換算は行わない。既存の一覧照合と状態応答の機器照合を適用する。Hub 3や赤外線機器は `unsupported_operation`、値の欠損や不正値は `invalid_response`、明示的なオフラインは `device_offline` となる。`list_devices` の `readable` は従来どおり `climate` を使う。
 
 ## 操作結果
 

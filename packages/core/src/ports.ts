@@ -9,14 +9,19 @@ export interface Inventory {
   infrared: { deviceId: string; remoteType: string; hubDeviceId: string }[];
 }
 export type HubDeviceType = 'Hub 2' | 'Hub 3';
-export interface HubClimateReading {
+export interface HubStatus {
   deviceId: string;
   deviceType: HubDeviceType;
   hubDeviceId: string;
+  onlineStatus?: 'online' | 'offline' | undefined;
+}
+export interface HubClimateReading extends HubStatus {
   temperature: number;
   humidity: number;
   retrievedAt: string;
-  onlineStatus?: 'online' | 'offline' | undefined;
+}
+export interface HubLightReading extends HubStatus {
+  lightLevel: number;
 }
 export type CommandOutcome =
   | { status: 'not_attempted'; commandAccepted: false; reason: PublicErrorCode }
@@ -29,5 +34,6 @@ export interface SwitchBotPort {
     deviceId: string,
     expectedDeviceType: HubDeviceType,
   ): Promise<HubClimateReading>;
+  getHubLightLevel(deviceId: string): Promise<HubLightReading>;
   turnLightOff(deviceId: string): Promise<CommandOutcome>;
 }

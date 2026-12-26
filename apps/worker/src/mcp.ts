@@ -87,7 +87,11 @@ export function createMcpHandler() {
         { name: 'switchbot-ai', version: '0.0.0' },
         { jsonSchemaValidator: new CfWorkerJsonSchemaValidator() },
       );
-      const tools: ToolName[] = ['list_devices', 'get_climate'];
+      const tools: ToolName[] = [
+        'list_devices',
+        'get_climate',
+        'get_room_light_level',
+      ];
       if (
         config.devices.some(
           (device) =>
@@ -104,7 +108,9 @@ export function createMcpHandler() {
                 ? 'Request dedicated OFF for a confirmed infrared light; physical state remains unverified.'
                 : tool === 'get_climate'
                   ? 'Read climate from an allowlisted Hub 2 or Hub 3.'
-                  : 'List allowlisted device aliases and verified inventory capabilities.',
+                  : tool === 'get_room_light_level'
+                    ? 'Read the ambient light level (1–20) from an allowlisted Hub 2.'
+                    : 'List allowlisted device aliases and verified inventory capabilities.',
             inputSchema: toolInputSchemas[tool],
             outputSchema: z
               .object({ ok: z.literal(true), result: toolResultSchemas[tool] })

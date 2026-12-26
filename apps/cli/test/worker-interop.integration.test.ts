@@ -524,6 +524,22 @@ it.each([
       });
       expect(statusCount).toBe(2);
       statusHubType = hubType;
+      const beforeLight = statusCount;
+      expect(await cli('get_room_light_level', 'climate')).toMatchObject(
+        hubKind === 'hub2'
+          ? {
+              code: 0,
+              envelope: {
+                ok: true,
+                result: { device: 'climate', lightLevel: 20 },
+              },
+            }
+          : {
+              code: 3,
+              envelope: { ok: false, error: { code: 'unsupported_operation' } },
+            },
+      );
+      expect(statusCount).toBe(beforeLight + (hubKind === 'hub2' ? 1 : 0));
       const firstInfo = (await first.store.client())!;
       const secondInfo = (await second.store.client())!;
       expect(firstInfo.client_id).not.toBe(secondInfo.client_id);
@@ -638,7 +654,7 @@ it.each([
       expect(commandCount).toBe(6);
       expect(
         protocolMethods.filter((method) => method === 'tools/call'),
-      ).toHaveLength(12);
+      ).toHaveLength(13);
       expect(googleCalls).toEqual(['token', 'jwks', 'token', 'jwks']);
       expect(unknownEgress).toEqual([]);
       expect(directNodeEgress).toEqual([]);

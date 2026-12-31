@@ -702,3 +702,159 @@ it.each(['hub2', 'hub3'] as const)(
     }
   },
 );
+
+it('configures DIY buttons from discovery and dispatches only bound TV and DIY commands', async () => {
+  const { configPath, fetcher, run } = await fixture();
+  const learnedName = 'PRIVATE_LEARNED_COMMAND';
+  const raw = {
+    deviceList: inventory.deviceList,
+    infraredRemoteList: [
+      { deviceId: 'PRIVATE_TV', hubDeviceId: 'PRIVATE_HUB', remoteType: 'TV' },
+      {
+        deviceId: 'PRIVATE_DIY',
+        hubDeviceId: 'PRIVATE_HUB',
+        remoteType: 'DIY Light',
+        deviceName: `Lamp (${learnedName})`,
+      },
+      {
+        deviceId: 'PRIVATE_AC',
+        hubDeviceId: 'PRIVATE_HUB',
+        remoteType: 'DIY Air Conditioner',
+      },
+    ],
+  };
+  fetcher.mockImplementation(async (url) =>
+    String(url).endsWith('/devices') ? response(raw) : response({}),
+  );
+  const cli = (...args: string[]) => run(['--direct', ...args]);
+  const discover = async () => {
+    const { envelope } = await cli('discover_devices');
+    if (!envelope?.ok || !('discoveredDevices' in envelope.result))
+      throw new Error('Expected discovery');
+    return envelope.result.discoveredDevices;
+  };
+  const rows = await discover();
+  const tv = rows.find(({ model }) => model === 'TV')!.device!;
+  const diy = rows.find(({ model }) => model === 'DIY Light')!.device!;
+  expect(
+    rows.find(({ model }) => model === 'DIY Air Conditioner'),
+  ).toMatchObject({
+    availability: 'unsupported',
+    capabilities: [],
+  });
+  await writeFile(
+    configPath,
+    JSON.stringify({
+      ...config,
+      diyRemotes: [
+        {
+          device: diy,
+          remoteType: 'DIY Light',
+          buttons: [{ label: 'reading', command: learnedName }],
+        },
+      ],
+    }),
+  );
+  const configured = (await discover()).find(({ device }) => device === diy);
+  const button = configured?.buttons?.[0]?.reference;
+  if (!button) throw new Error('Expected a button reference');
+  expect(configured).toEqual({
+    device: diy,
+    model: 'DIY Light',
+    source: 'infrared',
+    capabilities: ['press_diy_button'],
+    availability: 'supported',
+    buttons: [{ label: 'reading', reference: button }],
+  });
+  const human = await run(['--direct', 'discover_devices'], false);
+  expect(human.stderr).toContain('buttons: reading');
+  expect(human.stdout + human.stderr).not.toContain(learnedName);
+  for (const [tool, ref, value, command, parameter, commandType] of [
+    ['set_tv_power', tv, 'on', 'turnOn', 'default', 'command'],
+    ['set_tv_power', tv, 'off', 'turnOff', 'default', 'command'],
+    ['adjust_tv_volume', tv, 'up', 'volumeAdd', 'default', 'command'],
+    ['adjust_tv_volume', tv, 'down', 'volumeSub', 'default', 'command'],
+    ['adjust_tv_channel', tv, 'up', 'channelAdd', 'default', 'command'],
+    ['adjust_tv_channel', tv, 'down', 'channelSub', 'default', 'command'],
+    ['set_tv_channel', tv, '15', 'SetChannel', '15', 'command'],
+    ['press_diy_button', diy, button, learnedName, 'default', 'customize'],
+  ]) {
+    fetcher.mockClear();
+    const result = await cli(tool!, ref!, value!);
+    expect(result.envelope).toMatchObject({
+      ok: true,
+      result: {
+        action: tool,
+        status: 'accepted',
+        actualState: 'unknown',
+        stateVerified: false,
+      },
+    });
+    expect(result.stdout + result.stderr).not.toContain(learnedName);
+    expect(
+      fetcher.mock.calls.map(([url]) => new URL(String(url)).pathname),
+    ).toEqual([
+      '/v1.1/devices',
+      `/v1.1/devices/${ref === tv ? 'PRIVATE_TV' : 'PRIVATE_DIY'}/commands`,
+    ]);
+    expect(JSON.parse(String(fetcher.mock.calls[1]?.[1]?.body))).toEqual({
+      command,
+      parameter,
+      commandType,
+    });
+  }
+  fetcher.mockClear();
+  for (const value of ['0', '-1', '1.5', '9007199254740992']) {
+    expect((await cli('set_tv_channel', tv, value)).envelope).toEqual({
+      ok: false,
+      error: { code: 'invalid_input' },
+    });
+  }
+  expect(fetcher).not.toHaveBeenCalled();
+  expect(
+    (await cli('press_diy_button', diy, 'dev:' + '0'.repeat(40))).envelope,
+  ).toMatchObject({
+    ok: true,
+    result: { status: 'not_attempted', reason: 'unsupported_operation' },
+  });
+  await writeFile(
+    configPath,
+    JSON.stringify({
+      ...config,
+      diyRemotes: [
+        {
+          device: diy,
+          remoteType: 'DIY Light',
+          buttons: [{ label: 'reading', command: 'changed signal' }],
+        },
+      ],
+    }),
+  );
+  fetcher.mockClear();
+  expect((await cli('press_diy_button', diy, button)).envelope).toMatchObject({
+    ok: true,
+    result: { status: 'not_attempted', reason: 'unsupported_operation' },
+  });
+  expect(
+    fetcher.mock.calls.map(([url]) => new URL(String(url)).pathname),
+  ).toEqual(['/v1.1/devices']);
+  raw.deviceList.push({
+    deviceId: 'NEW_HUB',
+    deviceType: 'Hub 3',
+    deviceName: 'Other Hub',
+  });
+  raw.infraredRemoteList[1]!.hubDeviceId = 'NEW_HUB';
+  expect((await cli('press_diy_button', diy, button)).envelope).toMatchObject({
+    ok: true,
+    result: { status: 'not_attempted', reason: 'unknown_device' },
+  });
+  expect(
+    (await discover()).find(({ model }) => model === 'DIY Light'),
+  ).toMatchObject({
+    availability: 'unsupported',
+    capabilities: [],
+  });
+  expect(fetcher.mock.calls.every(([, init]) => init?.method === 'GET')).toBe(
+    true,
+  );
+});

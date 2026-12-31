@@ -41,7 +41,7 @@
 
 赤外線の結果は常に `actualState:"unknown"`、`stateVerified:false`。API受付だけで「送信済み」「消灯済み」と表示しない。操作送信後のタイムアウト・切断・不正JSON・スキーマ違反・矛盾するHTTP/API応答は、確かな拒否が分からなければunknownを保持する。自動再送・別経路への切替を行わない。
 
-対応する赤外線コマンドは `{"commandType":"command","command":"turnOff","parameter":"default"}` のみ。[公式APIのInfrared remote device example](https://github.com/OpenWonderLabs/SwitchBotAPI#infrared-remote-device-example)は `statusCode:100` と空の `body:{}` を受付応答としている（2026-12-13確認）。任意のobjectを成功扱いせず、未定義のitems・機器不一致・内側の拒否・不正な応答は受付成功としない。他機種のcommandId応答を赤外線の仕様と混同しない。
+専用照明OFFの赤外線コマンドは `{"commandType":"command","command":"turnOff","parameter":"default"}` のみ。[公式APIのInfrared remote device example](https://github.com/OpenWonderLabs/SwitchBotAPI#infrared-remote-device-example)は `statusCode:100` と空の `body:{}` を受付応答としている（2026-12-13確認）。任意のobjectを成功扱いせず、未定義のitems・機器不一致・内側の拒否・不正な応答は受付成功としない。他機種のcommandId応答を赤外線の仕様と混同しない。
 
 HTTPとAPIのstatusCodeを両方評価する。HTTP 401は資格情報の誤りだけでなく日次上限の可能性があるため `access_denied_or_quota` とし、断定しない。429、オフライン、非対応、不正応答は分類するが、上流の本文・ヘッダー・messageを利用者やログへそのまま返さない。
 
@@ -75,3 +75,21 @@ CLIのJSONと人向け表示、MCPのstructuredContentとテキストは同じ�
 電源は `turnOn` または `turnOff`、明るさは一段階の `brightnessUp` または `brightnessDown` を送る。いずれも `commandType: command` と `parameter: default` を使う。受付判定は専用OFFと共通で、自動再送は行わない。受付結果は常に `actualState: unknown` と `stateVerified: false` を返す。同じ機器の固定設定に `dedicatedOffConfirmed: false` が適用されている場合は、公開参照からのOFFも送信前に拒否する。この場合もONは利用できるため、発見結果には電源ツールが表示される。固定設定のない通常Lightは標準のOFFを使える。固定別名による専用OFFは引き続き `turn_light_off` と手動確認設定を使う。
 
 [SwitchBot APIの赤外線標準操作](https://github.com/OpenWonderLabs/SwitchBotAPI/blob/main/devices/others/virtual-infrared-remote-devices.md#control-commands)
+
+### 発見した赤外線TVとDIYリモコン
+
+| ツール              | 入力                              | 受付結果の要求値     |
+| ------------------- | --------------------------------- | -------------------- |
+| `set_tv_power`      | `{ device, power: on\|off }`      | `requestedPower`     |
+| `adjust_tv_volume`  | `{ device, direction: up\|down }` | `requestedDirection` |
+| `adjust_tv_channel` | `{ device, direction: up\|down }` | `requestedDirection` |
+| `set_tv_channel`    | `{ device, channel }`             | `requestedChannel`   |
+| `press_diy_button`  | `{ device, button }`              |                      |
+
+TV操作は `remoteType: TV` に対応する。電源には `turnOn` / `turnOff`、音量には `volumeAdd` / `volumeSub`、チャンネル増減には `channelAdd` / `channelSub` を使う。チャンネル指定は正の安全な整数を受け付け、`SetChannel` のパラメーターに10進文字列を送る。操作はすべて `commandType: command` を使う。 [SwitchBot APIの赤外線標準操作](https://github.com/OpenWonderLabs/SwitchBotAPI/blob/main/devices/others/virtual-infrared-remote-devices.md#control-commands)
+
+`discover_devices` は `DIY Light` と `DIY Air Conditioner` を表示する。有効な親Hubと非公開設定に一致するDIYリモコンには、`buttons` と `press_diy_button` を公開する。各ボタンは公開ラベルと参照を持つ。押下時に機器・ラベル・学習名から参照を再計算して照合し、登録済みの学習名を `commandType: customize`、`parameter: default` で送る。押下結果にはラベルや学習名を含めない。設定方法は[手順書](SETUP.md#diy赤外線リモコンのボタンを登録する)を参照。
+
+どの操作も `devices:control` が必要。操作ごとに最新一覧を取得し、機器と親Hubの一意性、赤外線種別、親Hubに結び付いた公開参照を確認する。受付結果は照明と同じ契約を使い、タイムアウトや受付不明時に再送しない。MCP、直接CLI、リモートCLIで同じ入力と結果を使う。
+
+通常の `Air Conditioner` には公式の `setAll` がある。温度の設定範囲と対象機種での動作を確認してから公開契約を決める。

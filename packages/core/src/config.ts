@@ -1,5 +1,9 @@
 import { z } from 'zod';
-import { deviceAliasSchema } from '@switchbot-ai/contracts';
+import {
+  deviceAliasSchema,
+  deviceReferenceSchema,
+  diyButtonLabelSchema,
+} from '@switchbot-ai/contracts';
 import { AppError } from './errors.js';
 
 const deviceIdSchema = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/);
@@ -39,10 +43,52 @@ const privateDeviceSchema = z.discriminatedUnion('kind', [
     })
     .strict(),
 ]);
+export const diyRemoteTypeSchema = z.enum(['DIY Light', 'DIY Air Conditioner']);
+
+const diyRemoteSchema = z
+  .object({
+    device: deviceReferenceSchema,
+    remoteType: diyRemoteTypeSchema,
+    buttons: z
+      .array(
+        z
+          .object({
+            label: diyButtonLabelSchema,
+            command: z
+              .string()
+              .min(1)
+              .max(128)
+              .refine((name) => name.trim().length > 0),
+          })
+          .strict(),
+      )
+      .min(1)
+      .max(100),
+  })
+  .strict();
+
 export const privateDeviceConfigSchema = z
-  .object({ devices: z.array(privateDeviceSchema).max(100) })
+  .object({
+    devices: z.array(privateDeviceSchema).max(100),
+    diyRemotes: z.array(diyRemoteSchema).max(100).optional(),
+  })
   .strict()
   .superRefine((config, ctx) => {
+    const remotes = config.diyRemotes ?? [];
+    const diyReferences = new Set<string>();
+    for (const remote of remotes) {
+      if (
+        diyReferences.has(remote.device) ||
+        new Set(remote.buttons.map(({ label }) => label)).size !==
+          remote.buttons.length
+      ) {
+        ctx.addIssue({
+          code: 'custom',
+          message: 'Invalid configured DIY remote',
+        });
+      }
+      diyReferences.add(remote.device);
+    }
     const aliases = new Set<string>();
     const ids = new Set<string>();
     for (const device of config.devices) {

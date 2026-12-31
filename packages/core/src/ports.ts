@@ -87,6 +87,23 @@ export interface SwitchBotPort {
     deviceId: string,
     direction: ToolInputMap['adjust_light_brightness']['direction'],
   ): Promise<CommandOutcome>;
+  setTvPower(
+    deviceId: string,
+    power: ToolInputMap['set_tv_power']['power'],
+  ): Promise<CommandOutcome>;
+  adjustTvVolume(
+    deviceId: string,
+    direction: ToolInputMap['adjust_tv_volume']['direction'],
+  ): Promise<CommandOutcome>;
+  adjustTvChannel(
+    deviceId: string,
+    direction: ToolInputMap['adjust_tv_channel']['direction'],
+  ): Promise<CommandOutcome>;
+  setTvChannel(
+    deviceId: string,
+    channel: ToolInputMap['set_tv_channel']['channel'],
+  ): Promise<CommandOutcome>;
+  pressDiyButton(deviceId: string, command: string): Promise<CommandOutcome>;
   turnLightOff(deviceId: string): Promise<CommandOutcome>;
   setCurtainPosition(
     deviceId: string,

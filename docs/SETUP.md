@@ -157,3 +157,14 @@ productionは[環境分離と更新](DEVELOPMENT.md#環境分離と更新)に従
 1. Worker の非公開 `DEVICE_CONFIG` または直接CLIの非公開 `devices.json` で、対象の Curtain 3 に `positionControl` を設定する。単体には `{"mode":"standalone"}` を使用する。グループでは代表機器の項目に `{"mode":"group","memberDeviceIds":["MASTER_ID","MEMBER_ID"]}` を設定する。配列には代表を含む全メンバーの実IDを設定する。
 2. Worker の非公開設定を適用する。開度指定を CLI から使う場合は対応版を使用する。MCP では `tools/list` から開度指定を発見できる。
 3. リモート CLI は `set_curtain_position living-curtain 50 --server https://YOUR_WORKER/mcp`、直接 CLI は `--direct set_curtain_position living-curtain 50`。API受付と現在の開度は [公開結果の契約](CONTRACTS.md#curtain-3の開度指定)で確認する。
+
+## DIY赤外線リモコンのボタンを登録する
+
+1. 設定先と同じSwitchBot資格情報を使うCLIで `switchbot-ai --direct discover_devices --json` を実行する。Workerを設定する場合は `switchbot-ai discover_devices --server https://WORKER/mcp --json` でも取得できる。結果の名前と `model` で対象を特定し、`DIY Light` または `DIY Air Conditioner` の行の `device`（`dev:…`）をコピーする。未登録の行は `unsupported` と表示される。
+2. SwitchBotアプリで対象リモコンを開き、登録したい学習済みボタンの正確な名前を確認する。公開用には、自分で別のラベルを付ける。ラベルは小文字の英字で始め、半角小文字・数字・ハイフン・アンダースコアを使って48文字以内にする。
+3. [設定例](../examples/devices.example.json) の `diyRemotes` を、直接CLIの非公開 `devices.json` またはWorkerのSecret `DEVICE_CONFIG` のルートに追加する。各項目の `device` と `remoteType` に手順1の参照と種別を入れ、`buttons` の `label` と `command` に手順2で決めたラベルとアプリのボタン名を入れる。ボタンを追加するときはラベルを重複させない。設定例の参照、ラベル、学習名は差し替え用。
+4. 同じCLIで `discover_devices` を再実行し、その行に `press_diy_button` と登録したラベルが表示されることを確認する。ボタンを操作する場合は `switchbot-ai --direct press_diy_button REF BUTTON_REF` に機器参照と一覧に表示されたボタン参照を指定する。学習名の変更後は一覧を再取得する。リモートCLIでは `--direct` を外して `--server https://WORKER/mcp` を指定する。
+
+公開参照は資格情報のシークレット、機器、親Hub、赤外線種別に結び付く。親Hubや種別の変更、シークレットの更新後は、検出をやり直して新しい参照で登録する。学習名は非公開設定に保存し、公開ラベルには操作内容を表す別名を付ける。
+
+機器自動検出を先行導入した場合は、最新のCLIとWorkerを同じスタックの版に更新する。旧版の `discover_devices` は追加された操作やボタン情報を含む結果を拒否する場合がある。従来の `list_devices` は維持する。

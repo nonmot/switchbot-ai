@@ -1,3 +1,4 @@
+import { controlToolNameSchema } from '@switchbot-ai/contracts';
 import { Hono } from 'hono';
 import { CfWorkerJsonSchemaValidator } from '@modelcontextprotocol/sdk/validation/cfworker-provider.js';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
@@ -108,6 +109,16 @@ export function createMcpHandler() {
           'Request power on or off for a discovered infrared light. Actual state remains unverified.',
         adjust_light_brightness:
           'Request one brightness step for a discovered infrared light. Actual state remains unverified.',
+        set_tv_power:
+          'Request TV power on or off. Actual state remains unverified.',
+        adjust_tv_volume:
+          'Request one TV volume step. Actual state remains unverified.',
+        adjust_tv_channel:
+          'Request one TV channel step. Actual state remains unverified.',
+        set_tv_channel:
+          'Request a positive integer TV channel. Actual state remains unverified.',
+        press_diy_button:
+          'Press a configured DIY remote button by its discovered button reference. Actual state remains unverified.',
         turn_light_off:
           'Request dedicated OFF for a confirmed infrared light. Actual state remains unverified.',
       } satisfies Record<ToolName, string>;
@@ -121,6 +132,11 @@ export function createMcpHandler() {
         'set_plug_power',
         'set_light_power',
         'adjust_light_brightness',
+        'set_tv_power',
+        'adjust_tv_volume',
+        'adjust_tv_channel',
+        'set_tv_channel',
+        'press_diy_button',
       ];
       if (
         config.devices.some(
@@ -131,12 +147,7 @@ export function createMcpHandler() {
         tools.push('turn_light_off');
       tools.push('set_curtain_position');
       for (const tool of tools) {
-        const control =
-          tool === 'turn_light_off' ||
-          tool === 'set_curtain_position' ||
-          tool === 'set_plug_power' ||
-          tool === 'set_light_power' ||
-          tool === 'adjust_light_brightness';
+        const control = controlToolNameSchema.safeParse(tool).success;
         server.registerTool(
           tool,
           {

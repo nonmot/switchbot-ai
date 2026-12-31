@@ -83,6 +83,11 @@ describe.each([
       adjustLightBrightness: vi.fn<SwitchBotPort['adjustLightBrightness']>(
         async () => ({ status: 'accepted', commandAccepted: true }),
       ),
+      setTvPower: vi.fn<SwitchBotPort['setTvPower']>(),
+      adjustTvVolume: vi.fn<SwitchBotPort['adjustTvVolume']>(),
+      adjustTvChannel: vi.fn<SwitchBotPort['adjustTvChannel']>(),
+      setTvChannel: vi.fn<SwitchBotPort['setTvChannel']>(),
+      pressDiyButton: vi.fn<SwitchBotPort['pressDiyButton']>(),
       turnLightOff: vi.fn<SwitchBotPort['turnLightOff']>(async () => ({
         status: 'accepted',
         commandAccepted: true,
@@ -90,6 +95,72 @@ describe.each([
     };
     return { service: createDeviceService(configuration, port), port };
   }
+  it('requires control scope and a current unique DIY target before dispatch', async () => {
+    const device = 'dev:' + 'a'.repeat(40);
+    const { service, port } = setup({
+      devices: [],
+      diyRemotes: [
+        {
+          device,
+          remoteType: 'DIY Air Conditioner',
+          buttons: [{ label: 'evening', command: 'PRIVATE_LEARNED' }],
+        },
+      ],
+    });
+    const readOnly: Principal = { ...owner, scopes: ['devices:read'] };
+    const args = { device, button: 'dev:' + 'c'.repeat(40) };
+    const raw = inventory();
+    raw.infrared[0]!.remoteType = 'DIY Air Conditioner';
+    port.listInventory.mockResolvedValue(raw);
+    port.deviceReference.mockImplementation(async (id) =>
+      id === 'PRIVATE_IR'
+        ? device
+        : id.startsWith('[')
+          ? args.button
+          : 'dev:' + 'b'.repeat(40),
+    );
+    for (const result of [
+      await service.pressDiyButton(readOnly, args),
+      await service.adjustTvVolume(readOnly, { device, direction: 'up' }),
+    ]) {
+      expect(result).toMatchObject({
+        status: 'not_attempted',
+        reason: 'access_denied',
+      });
+    }
+    expect(port.listInventory).not.toHaveBeenCalled();
+    expect(
+      (await service.discoverDevices(readOnly)).discoveredDevices[1],
+    ).toMatchObject({
+      buttons: [{ label: 'evening', reference: args.button }],
+    });
+    raw.infrared[0]!.remoteType = 'DIY Light';
+    expect(await service.pressDiyButton(owner, args)).toMatchObject({
+      status: 'not_attempted',
+      reason: 'unsupported_operation',
+    });
+    raw.infrared[0]!.remoteType = 'DIY Air Conditioner';
+    raw.physical.push(raw.physical[0]!);
+    expect(await service.pressDiyButton(owner, args)).toMatchObject({
+      status: 'not_attempted',
+      reason: 'parent_mismatch',
+    });
+    expect(port.pressDiyButton).not.toHaveBeenCalled();
+    raw.physical.pop();
+    port.pressDiyButton.mockRejectedValueOnce(new Error('PRIVATE_LEARNED'));
+    const outcome = await service.pressDiyButton(owner, args);
+    expect(outcome).toMatchObject({
+      status: 'unknown',
+      commandAccepted: null,
+      stateVerified: false,
+    });
+    expect(JSON.stringify(outcome)).not.toContain('PRIVATE_LEARNED');
+    expect(port.pressDiyButton).toHaveBeenCalledExactlyOnceWith(
+      'PRIVATE_IR',
+      'PRIVATE_LEARNED',
+    );
+  });
+
   it('discovers a standard Light and rechecks its type and unique physical hub before every write', async () => {
     const { service, port } = setup({ devices: [] });
     const device = 'dev:' + 'a'.repeat(40);

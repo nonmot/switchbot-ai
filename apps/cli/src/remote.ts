@@ -12,7 +12,10 @@ import type { ConnectionOptions } from './oauth-client.js';
 
 export type RemoteCommand =
   | { action: 'list' }
-  | { action: 'status' | 'lightLevel' | 'off'; device: string };
+  | {
+      action: 'status' | 'lightLevel' | 'deviceStatus' | 'off';
+      device: string;
+    };
 export interface ResultValidator<T> {
   parse(value: unknown): T;
 }
@@ -21,11 +24,13 @@ export interface RemoteToolNames {
   status: string;
   off: string;
   lightLevel?: string;
+  deviceStatus?: string;
 }
 const defaultToolNames = {
   list: 'list_devices',
   status: 'get_climate',
   lightLevel: 'get_room_light_level',
+  deviceStatus: 'get_device_status',
   off: 'turn_light_off',
 } as const satisfies Record<RemoteCommand['action'], ToolName>;
 

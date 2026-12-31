@@ -61,6 +61,12 @@ describe.each([
         deviceType: hubType,
         lightLevel: 1,
       })),
+      getCurtainStatus: vi.fn<SwitchBotPort['getCurtainStatus']>(async () => ({
+        deviceId: 'PRIVATE_CURTAIN',
+        deviceType: 'Curtain3',
+        slidePosition: 0,
+        battery: 80,
+      })),
       turnLightOff: vi.fn<SwitchBotPort['turnLightOff']>(async () => ({
         status: 'accepted',
         commandAccepted: true,
@@ -72,8 +78,60 @@ describe.each([
     expect(port.listInventory).not.toHaveBeenCalled();
     expect(port.getHubClimate).not.toHaveBeenCalled();
     expect(port.getHubLightLevel).not.toHaveBeenCalled();
+    expect(port.getCurtainStatus).not.toHaveBeenCalled();
     expect(port.turnLightOff).not.toHaveBeenCalled();
   }
+
+  it('rejects missing read scope and non-Curtain3 targets before upstream access', async () => {
+    const { service, port } = setup();
+    const input = { device: 'climate' };
+    await expect(
+      service.getDeviceStatus({ ...owner, scopes: ['devices:control'] }, input),
+    ).rejects.toMatchObject({ code: 'access_denied' });
+    await expect(service.getDeviceStatus(owner, input)).rejects.toMatchObject({
+      code: 'unsupported_operation',
+    });
+    noCalls(port);
+  });
+
+  it('checks fresh Curtain3 inventory on every read and validates status identity', async () => {
+    const { service, port } = setup({
+      devices: [
+        { kind: 'curtain3', alias: 'curtain', deviceId: 'PRIVATE_CURTAIN' },
+      ],
+    });
+    const current: Inventory = {
+      physical: [{ deviceId: 'PRIVATE_CURTAIN', deviceType: 'Curtain3' }],
+      infrared: [],
+    };
+    port.listInventory.mockResolvedValue(current);
+    const input = { device: 'curtain' };
+    await expect(service.getDeviceStatus(owner, input)).resolves.toEqual({
+      device: 'curtain',
+      openPercent: 100,
+      battery: 80,
+    });
+    port.listInventory.mockResolvedValueOnce({
+      ...current,
+      physical: [{ deviceId: 'PRIVATE_CURTAIN', deviceType: 'Curtain' }],
+    });
+    await expect(service.getDeviceStatus(owner, input)).rejects.toMatchObject({
+      code: 'kind_mismatch',
+    });
+    expect(port.getCurtainStatus).toHaveBeenCalledExactlyOnceWith(
+      'PRIVATE_CURTAIN',
+    );
+    port.getCurtainStatus.mockResolvedValueOnce({
+      deviceId: 'OTHER_CURTAIN',
+      deviceType: 'Curtain3',
+      slidePosition: 0,
+      battery: 80,
+    });
+    await expect(service.getDeviceStatus(owner, input)).rejects.toMatchObject({
+      code: 'invalid_response',
+    });
+    expect(port.listInventory).toHaveBeenCalledTimes(3);
+  });
 
   it('requires read scope before room light inventory access', async () => {
     const { service, port } = setup();

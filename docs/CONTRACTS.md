@@ -4,9 +4,9 @@
 
 ## 許可する入力
 
-`list_devices` は空の引数、`get_climate`、`get_room_light_level`、`turn_light_off` は `{"device":"living-hub"}` のような別名だけを受け取る。別名は非公開の機器設定で実IDと対応付ける。任意のAPIコマンド・機器ID・Hub ID・学習ボタン名を公開引数にしない。余分な引数・未登録や重複した別名・能力外操作・スコープ不足は拒否する。
+`list_devices` は空の引数、`get_climate`、`get_room_light_level`、`get_device_status`、`turn_light_off` は `{"device":"living-hub"}` のような別名だけを受け取る。別名は非公開の機器設定で実IDと対応付ける。任意のAPIコマンド・機器ID・Hub ID・学習ボタン名を公開引数にしない。余分な引数・未登録や重複した別名・能力外操作・スコープ不足は拒否する。
 
-機器設定の例は `examples/devices.example.json`（既定例は `kind: "hub2"`）。Hub 3には `kind: "hub3"` を使い、対応する機器IDを設定する。公開一覧のkindは `hub2`・`hub3`・`ir-light`。照明の `dedicatedOffConfirmed` は既定でfalse。本人が点灯中・消灯中の両方で専用OFFを確認してから、非公開設定で許可する。トグルや任意の学習信号には置き換えない。確認済みの許可対象がなければ、P3で書込ツールを公開しない。
+機器設定の例は `examples/devices.example.json`（既定例は `kind: "hub2"`）。Hub 3には `kind: "hub3"` を使い、対応する機器IDを設定する。公開一覧のkindは `hub2`・`hub3`・`curtain3`・`ir-light`。照明の `dedicatedOffConfirmed` は既定でfalse。本人が点灯中・消灯中の両方で専用OFFを確認してから、非公開設定で許可する。トグルや任意の学習信号には置き換えない。確認済みの許可対象がなければ、P3で書込ツールを公開しない。
 
 一覧・状態・操作前に新しい機器一覧と照合する。Hub 2／Hub 3は物理機器一覧、照明は赤外線一覧で機器種別・ID・親Hubを確認し、重複ID・欠落・種別変更・親の変更を拒否する。未登録機器のID・名前・状態は公開結果に含めない。照明の状態をHubの測定値から推定しない。
 
@@ -36,3 +36,9 @@
 HTTPとAPIのstatusCodeを両方評価する。HTTP 401は資格情報の誤りだけでなく日次上限の可能性があるため `access_denied_or_quota` とし、断定しない。429、オフライン、非対応、不正応答は分類するが、上流の本文・ヘッダー・messageを利用者やログへそのまま返さない。
 
 CLIのJSONと人向け表示、MCPのstructuredContentとテキストは同じ検証済み結果から生成する。unknownを通常の失敗や未実行へ変換しない。
+
+## Curtain 3の状態
+
+`get_device_status` は `devices:read` を要求し、非公開設定の `kind: "curtain3"` で登録した機器だけを対象とする。毎回取得する物理機器一覧と状態応答の両方で、機器IDと `deviceType: "Curtain3"` を照合する。一覧で照合できた機器は `readable: ["status"]`、`actions: []` として公開する。
+
+公開結果は `{"device":"living-curtain","openPercent":100,"battery":80}`。APIの `slidePosition` は0〜100の整数または正規の10進整数文字列を受け付け、`100 - slidePosition` で開度に変換する。 `battery` は0〜100の整数の生のAPI報告値で、段階値として報告される場合がある。 `onlineStatus` の欠損は許容し、明示的なオフラインは `device_offline`、状態の照合不一致と不正値は `invalid_response` を返す。

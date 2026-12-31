@@ -340,3 +340,9 @@ Ember 1.1の無料期間は2026-12-15 23:59（米国太平洋時間）まで。�
 - 必要な追加作業:
 - ユーザーへの追加質問:
 ```
+
+### Curtain 3の読み取りと移行
+
+- `get_device_status` は登録済みの Curtain 3 の開度と電池残量を返す。 `list_devices` で `kind: "curtain3"` と `readable: ["status"]` を公開する。
+- リモート CLI を先に更新し、その後で Worker の非公開機器設定に `curtain3` を追加する。旧 CLI の厳格なスキーマは Curtain 3 が一覧に出ると一覧全体を拒否する。既存機器のみの設定では従来どおり一覧を取得できる。
+- `battery` は生のAPI報告値を返す。公式の Curtain 3 仕様では電池残量が段階値として報告される場合がある。 [SwitchBot APIのCurtain 3仕様](https://github.com/OpenWonderLabs/SwitchBotAPI/blob/main/devices/curtains-blinds/curtain-3.md#device-status)

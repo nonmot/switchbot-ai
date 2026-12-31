@@ -447,3 +447,82 @@ it.each([undefined, 'Hub Mini', 'hub2', '', null])(
     expect(fetcher).not.toHaveBeenCalled();
   },
 );
+
+describe('Curtain3 status', () => {
+  const status = {
+    deviceId: 'PRIVATE_CURTAIN',
+    deviceType: 'Curtain3',
+    slidePosition: 0,
+    battery: 80,
+  };
+  async function readStatus(overrides: Record<string, unknown>) {
+    const fetcher = vi.fn<typeof fetch>(async () =>
+      response(100, { ...status, ...overrides }),
+    );
+    const client = createSwitchBotClient(credentials, { fetch: fetcher });
+    return client.getCurtainStatus('PRIVATE_CURTAIN');
+  }
+
+  it.each([
+    [0, 0],
+    ['0', 0],
+    [100, 100],
+    ['100', 100],
+    ['57', 57],
+  ])(
+    'normalizes slidePosition %j to %i without requiring onlineStatus',
+    async (slidePosition, expected) => {
+      await expect(
+        readStatus({ slidePosition, battery: expected }),
+      ).resolves.toEqual({
+        ...status,
+        slidePosition: expected,
+        battery: expected,
+      });
+    },
+  );
+
+  it.each([
+    -1,
+    101,
+    0.5,
+    '101',
+    '00',
+    '+1',
+    '1.0',
+    '1e0',
+    ' 1',
+    '1\n',
+    '',
+    null,
+    undefined,
+  ])('rejects invalid slidePosition %j', async (slidePosition) => {
+    await expect(readStatus({ slidePosition })).rejects.toMatchObject({
+      code: 'invalid_response',
+    });
+  });
+
+  it.each([-1, 101, 0.5, '80', null, undefined])(
+    'rejects invalid battery %j',
+    async (battery) => {
+      await expect(readStatus({ battery })).rejects.toMatchObject({
+        code: 'invalid_response',
+      });
+    },
+  );
+
+  it.each([{ deviceId: 'OTHER_CURTAIN' }, { deviceType: 'Curtain' }])(
+    'rejects status identity mismatch %j',
+    async (overrides) => {
+      await expect(readStatus(overrides)).rejects.toMatchObject({
+        code: 'invalid_response',
+      });
+    },
+  );
+
+  it('rejects explicit offline status', async () => {
+    await expect(readStatus({ onlineStatus: 'offline' })).rejects.toMatchObject(
+      { code: 'device_offline' },
+    );
+  });
+});

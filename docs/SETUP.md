@@ -115,6 +115,7 @@ node apps/cli/dist/main.js login --server https://YOUR_WORKER/mcp
 node apps/cli/dist/main.js list_devices --server https://YOUR_WORKER/mcp --json
 node apps/cli/dist/main.js get_climate living-hub --server https://YOUR_WORKER/mcp --json
 node apps/cli/dist/main.js get_room_light_level living-hub --server https://YOUR_WORKER/mcp --json
+node apps/cli/dist/main.js get_device_status living-curtain --server https://YOUR_WORKER/mcp --json
 ```
 
 別名は設定に合わせる。unavailableがあればID・型・親Hubを確認する。通常CLIにSwitchBot資格情報は渡さない。
@@ -143,3 +144,10 @@ resourceはURLから決まる。`--oauth-resource` を重ねて指定しない�
 - [ ] [PLANの配布準備](PLAN.md)に日時、対象版、OS、クライアント、各項目の合否・未検証理由を匿名で記録した。実値や応答本文は含めない。
 
 productionは[環境分離と更新](DEVELOPMENT.md#環境分離と更新)に従い、新しい配備先で同じ手順を行う。
+
+## Curtain 3を追加する順序
+
+1. リモート CLI を `get_device_status` 対応版へ更新する。
+2. Worker の非公開機器設定に `kind: "curtain3"`、任意の別名、対象の実機IDを追加する。例では別名を `living-curtain` とする。
+
+旧リモート CLI の厳格な結果スキーマは、Curtain 3 が `list_devices` に出ると一覧全体を拒否する。既存機器のみの設定では旧 CLI からも従来どおり一覧を取得できる。 `get_device_status` の `battery` は生のAPI報告値で、段階値の場合がある。

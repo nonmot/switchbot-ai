@@ -6,7 +6,7 @@ const deviceIdSchema = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/);
 const privateDeviceSchema = z.discriminatedUnion('kind', [
   z
     .object({
-      kind: z.enum(['hub2', 'hub3']),
+      kind: z.enum(['hub2', 'hub3', 'curtain3']),
       alias: deviceAliasSchema,
       deviceId: deviceIdSchema,
     })

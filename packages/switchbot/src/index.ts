@@ -1,10 +1,14 @@
-import { roomLightLevelResultSchema } from '@switchbot-ai/contracts';
+import {
+  deviceStatusResultSchema,
+  roomLightLevelResultSchema,
+} from '@switchbot-ai/contracts';
 import { z } from 'zod';
 import {
   AppError,
   type CommandOutcome,
   type HubClimateReading,
   type HubDeviceType,
+  type DeviceStatus,
   type HubStatus,
   type Inventory,
   type SwitchBotPort,
@@ -61,11 +65,24 @@ const inventorySchema = z.object({
   ),
 });
 const hubDeviceTypeSchema = z.enum(['Hub 2', 'Hub 3']);
-const hubStatusSchema = z.object({
+const deviceStatusSchema = z.object({
   deviceId: z.string().min(1),
+  onlineStatus: z.enum(['online', 'offline']).optional(),
+});
+const hubStatusSchema = deviceStatusSchema.extend({
   deviceType: hubDeviceTypeSchema,
   hubDeviceId: z.string().min(1),
-  onlineStatus: z.enum(['online', 'offline']).optional(),
+});
+const curtainStatusSchema = deviceStatusSchema.extend({
+  deviceType: z.literal('Curtain3'),
+  slidePosition: z.union([
+    deviceStatusResultSchema.shape.openPercent,
+    z
+      .string()
+      .regex(/^(?:0|[1-9][0-9]?|100)(?![\s\S])/)
+      .transform(Number),
+  ]),
+  battery: deviceStatusResultSchema.shape.battery,
 });
 const climateStatusSchema = hubStatusSchema.extend({
   temperature: z.number().finite(),
@@ -272,15 +289,12 @@ export function createSwitchBotClient(
       throw new AppError(reasonFor(status, apiCode(data)));
     return parsed.data.body;
   }
-  async function readHubStatus<T extends HubStatus>(
+  async function readDeviceStatus<T extends DeviceStatus>(
     deviceId: string,
-    expectedDeviceType: HubDeviceType,
+    expectedDeviceType: DeviceStatus['deviceType'],
     schema: z.ZodType<T>,
   ): Promise<T> {
-    if (
-      !privateDeviceIdSchema.safeParse(deviceId).success ||
-      !hubDeviceTypeSchema.safeParse(expectedDeviceType).success
-    )
+    if (!privateDeviceIdSchema.safeParse(deviceId).success)
       throw new AppError('configuration_error');
     const result = schema.safeParse(
       await read(`/devices/${encodeURIComponent(deviceId)}/status`),
@@ -289,12 +303,21 @@ export function createSwitchBotClient(
       !result.success ||
       result.data.deviceId !== deviceId ||
       result.data.deviceType !== expectedDeviceType ||
-      result.data.hubDeviceId !== deviceId
+      ('hubDeviceId' in result.data && result.data.hubDeviceId !== deviceId)
     )
       throw new AppError('invalid_response');
     if (result.data.onlineStatus === 'offline')
       throw new AppError('device_offline');
     return result.data;
+  }
+  function readHubStatus<T extends HubStatus>(
+    deviceId: string,
+    expectedDeviceType: HubDeviceType,
+    schema: z.ZodType<T>,
+  ): Promise<T> {
+    if (!hubDeviceTypeSchema.safeParse(expectedDeviceType).success)
+      throw new AppError('configuration_error');
+    return readDeviceStatus(deviceId, expectedDeviceType, schema);
   }
   return {
     async listInventory(): Promise<Inventory> {
@@ -318,6 +341,9 @@ export function createSwitchBotClient(
     },
     getHubLightLevel(deviceId: string) {
       return readHubStatus(deviceId, 'Hub 2', lightStatusSchema);
+    },
+    getCurtainStatus(deviceId: string) {
+      return readDeviceStatus(deviceId, 'Curtain3', curtainStatusSchema);
     },
     async turnLightOff(deviceId: string): Promise<CommandOutcome> {
       if (!privateDeviceIdSchema.safeParse(deviceId).success)

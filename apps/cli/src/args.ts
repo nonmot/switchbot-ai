@@ -16,6 +16,10 @@ export interface DirectArgs extends CommonArgs {
   input: ToolInputMap[ToolName];
   credentialsPath?: string;
 }
+export interface RegisterDiyArgs extends CommonArgs {
+  mode: 'register-diy';
+  credentialsPath?: string;
+}
 export interface RemoteArgs extends CommonArgs {
   mode: 'remote';
   tool: ToolName;
@@ -34,12 +38,19 @@ export interface BootstrapArgs {
   loopbackPort?: number;
 }
 export type CliArgs =
-  DirectArgs | RemoteArgs | SessionArgs | BootstrapArgs | { mode: 'help' };
+  | DirectArgs
+  | RegisterDiyArgs
+  | RemoteArgs
+  | SessionArgs
+  | BootstrapArgs
+  | { mode: 'help' };
 export const CLI_HELP = `Usage:
   switchbot-ai <list_devices|discover_devices|get_climate DEVICE|get_room_light_level DEVICE|get_device_status DEVICE|turn_light_off ALIAS|set_curtain_position DEVICE OPEN_PERCENT|get_plug_power REF|set_plug_power REF (on/off)|set_light_power REF (on/off)|adjust_light_brightness REF (up/down)|set_tv_power REF (on/off)|adjust_tv_volume REF (up/down)|adjust_tv_channel REF (up/down)|set_tv_channel REF CHANNEL|press_diy_button REF BUTTON_REF> --server https://WORKER/mcp [--json]
   switchbot-ai <login|logout> --server https://WORKER/mcp
   switchbot-ai bootstrap-owner --credentials secrets/google-staging.json [--port 42813] [--output secrets/owner-staging.json]
   switchbot-ai --direct <list_devices|discover_devices|get_climate DEVICE|get_room_light_level DEVICE|get_device_status DEVICE|turn_light_off ALIAS|set_curtain_position DEVICE OPEN_PERCENT|get_plug_power REF|set_plug_power REF (on/off)|set_light_power REF (on/off)|adjust_light_brightness REF (up/down)|set_tv_power REF (on/off)|adjust_tv_volume REF (up/down)|adjust_tv_channel REF (up/down)|set_tv_channel REF CHANNEL|press_diy_button REF BUTTON_REF> [--config PATH] [--credentials PATH] [--json]
+
+  switchbot-ai --direct register_diy_button [--config PATH] [--credentials PATH]
 
 Remote mode is the default. --config may select a public JSON {"serverUrl":"https://WORKER/mcp"} file.
 Default remote config: ~/.config/switchbot-ai/connection.json; private tokens stay in its token-cache directory.
@@ -113,6 +124,15 @@ export function parseArgs(args: readonly string[]): CliArgs {
     if (flags.has('--direct') || credentialsPath || positional.length !== 1)
       throw new AppError('invalid_input');
     return { ...common, mode: command, ...(serverUrl ? { serverUrl } : {}) };
+  }
+  if (command === 'register_diy_button') {
+    if (!flags.has('--direct') || serverUrl || json || positional.length !== 1)
+      throw new AppError('invalid_input');
+    return {
+      ...common,
+      mode: 'register-diy',
+      ...(credentialsPath ? { credentialsPath } : {}),
+    };
   }
   const aliases: Record<string, string> = {
     list: 'list_devices',

@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import {
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  symlinkSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -15,6 +21,7 @@ const modules = [
   'oauth-client',
   'output',
   'private-config',
+  'register-diy',
   'remote',
   'token-store',
 ];
@@ -82,6 +89,22 @@ try {
         'Missing Node shebang',
       );
   }
+  execFileSync('tar', ['-xzf', archive, '-C', directory]);
+  const packaged = join(directory, 'package');
+  symlinkSync(join(cli, 'node_modules'), join(packaged, 'node_modules'), 'dir');
+  const executable = join(packaged, bin);
+  const help = execFileSync(process.execPath, [executable, '--help'], {
+    encoding: 'utf8',
+  });
+  assert.match(help, /--direct register_diy_button/);
+  const registration = spawnSync(
+    process.execPath,
+    [executable, '--direct', 'register_diy_button'],
+    { input: '', encoding: 'utf8' },
+  );
+  assert.equal(registration.status, 2);
+  assert.equal(registration.stdout, '');
+  assert.match(registration.stderr, /invalid_input/);
   console.log(
     `CLI pack verified (${entries.length} files, private, executable bin).`,
   );

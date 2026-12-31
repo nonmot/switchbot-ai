@@ -160,10 +160,20 @@ productionは[環境分離と更新](DEVELOPMENT.md#環境分離と更新)に従
 
 ## DIY赤外線リモコンのボタンを登録する
 
-1. 設定先と同じSwitchBot資格情報を使うCLIで `switchbot-ai --direct discover_devices --json` を実行する。Workerを設定する場合は `switchbot-ai discover_devices --server https://WORKER/mcp --json` でも取得できる。結果の名前と `model` で対象を特定し、`DIY Light` または `DIY Air Conditioner` の行の `device`（`dev:…`）をコピーする。未登録の行は `unsupported` と表示される。
-2. SwitchBotアプリで対象リモコンを開き、登録したい学習済みボタンの正確な名前を確認する。公開用には、自分で別のラベルを付ける。ラベルは小文字の英字で始め、半角小文字・数字・ハイフン・アンダースコアを使って48文字以内にする。
-3. [設定例](../examples/devices.example.json) の `diyRemotes` を、直接CLIの非公開 `devices.json` またはWorkerのSecret `DEVICE_CONFIG` のルートに追加する。各項目の `device` と `remoteType` に手順1の参照と種別を入れ、`buttons` の `label` と `command` に手順2で決めたラベルとアプリのボタン名を入れる。ボタンを追加するときはラベルを重複させない。設定例の参照、ラベル、学習名は差し替え用。
-4. 同じCLIで `discover_devices` を再実行し、その行に `press_diy_button` と登録したラベルが表示されることを確認する。ボタンを操作する場合は `switchbot-ai --direct press_diy_button REF BUTTON_REF` に機器参照と一覧に表示されたボタン参照を指定する。学習名の変更後は一覧を再取得する。リモートCLIでは `--direct` を外して `--server https://WORKER/mcp` を指定する。
+### 直接CLIで対話登録する
+
+1. SwitchBotアプリで、対象リモコンの学習済みボタンの正確な名前を確認する。
+2. 端末で `switchbot-ai --direct register_diy_button` を実行する。検出された `DIY Light` または `DIY Air Conditioner` を番号で選ぶ。名前が同じ場合は表示された公開参照で識別し、判断できなければ Ctrl+C で取り消す。
+3. 公開ラベルと学習名を入力する。公開ラベルは小文字の英字で始め、半角小文字・数字・ハイフン・アンダースコアで48文字以内にする。学習名の入力は画面に表示されない。Enterで確定する。空入力または Ctrl+C で取り消せる。
+4. `switchbot-ai --direct discover_devices --json` で対象に `press_diy_button` と公開ラベルが表示されることを確認する。操作時は `switchbot-ai --direct press_diy_button REF BUTTON_REF` に機器参照とボタン参照を指定する。
+
+保存先は既定の `~/.config/switchbot-ai/devices.json` で、`--config PATH` で変更できる。`--credentials PATH` で使用する資格情報ファイルを選べる。設定ファイルがなければ権限 `0600` で作成する。親ディレクトリは所有者専用の `0700` を使用する。登録前に他のCLI登録や手動編集が設定を変更した場合は、内容を確認してから再実行する。登録は機器一覧の読み取りだけで確認する。CLIの登録同士はロックで直列化し、既存ファイルは置換直前に再確認する。外部エディターは同じロックを使わないため、再確認から置換までの間に行われる外部編集との競合は防げない。登録中の手動編集は避ける。
+
+### Workerの非公開設定に手動で登録する
+
+1. Workerと同じSwitchBot資格情報を使って `switchbot-ai discover_devices --server https://WORKER/mcp --json` または `switchbot-ai --direct discover_devices --json` を実行する。名前と `model` で対象を特定し、対象の `device`（`dev:…`）をコピーする。
+2. [設定例](../examples/devices.example.json) の `diyRemotes` をWorkerのSecret `DEVICE_CONFIG` のルートに追加する。`device` と `remoteType` に検出結果の参照と種別を入れ、`buttons` の `label` と `command` に公開ラベルとSwitchBotアプリで確認した学習名を入れる。
+3. `discover_devices` を再実行し、対象に `press_diy_button` と公開ラベルが表示されることを確認する。学習名を変更した場合は、新しいボタン参照を一覧から取得する。
 
 公開参照は資格情報のシークレット、機器、親Hub、赤外線種別に結び付く。親Hubや種別の変更、シークレットの更新後は、検出をやり直して新しい参照で登録する。学習名は非公開設定に保存し、公開ラベルには操作内容を表す別名を付ける。
 

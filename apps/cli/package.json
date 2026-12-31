@@ -26,6 +26,8 @@
     "dist/output.d.ts",
     "dist/private-config.js",
     "dist/private-config.d.ts",
+    "dist/register-diy.js",
+    "dist/register-diy.d.ts",
     "dist/remote.js",
     "dist/remote.d.ts",
     "dist/token-store.js",

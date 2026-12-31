@@ -1,5 +1,5 @@
 import { constants } from 'node:fs';
-import { lstat, mkdir, open, rename, unlink } from 'node:fs/promises';
+import { link, lstat, mkdir, open, rename, unlink } from 'node:fs/promises';
 import { createHash, randomUUID } from 'node:crypto';
 import { join, resolve, dirname, parse } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -53,7 +53,8 @@ export async function privateDirectory(path: string): Promise<void> {
 export async function writePrivateFile(
   path: string,
   data: unknown,
-): Promise<void> {
+  update?: { createOnly: boolean; verifySnapshot: () => Promise<void> },
+): Promise<boolean> {
   await checkParents(path);
   await check(dirname(path), true);
   await check(path, false).catch((error: NodeJS.ErrnoException) => {
@@ -68,20 +69,41 @@ export async function writePrivateFile(
       constants.O_NOFOLLOW,
     0o600,
   );
+  let cleanupTemporary = true;
   try {
+    await file.chmod(0o600);
     await file.writeFile(JSON.stringify(data));
     await file.sync();
     await file.close();
-    await rename(temporary, path);
     const directory = await open(dirname(path), constants.O_RDONLY);
     try {
-      await directory.sync();
+      await update?.verifySnapshot();
+      if (update?.createOnly) {
+        // Linking commits only if the destination still does not exist.
+        await link(temporary, path);
+        cleanupTemporary = false;
+        // The private reader rejects a destination with two hard links.
+        await unlink(temporary)
+          .catch(() => unlink(temporary))
+          .catch(() => check(path, false));
+      } else {
+        await rename(temporary, path);
+      }
+      try {
+        await directory.sync();
+      } catch (error) {
+        if (!update) throw error;
+        // The new file is already installed. Report durability separately.
+        return false;
+      }
+      return true;
     } finally {
-      await directory.close();
+      if (update) await directory.close().catch(() => undefined);
+      else await directory.close();
     }
   } finally {
     await file.close().catch(() => undefined);
-    await unlink(temporary).catch(() => undefined);
+    if (cleanupTemporary) await unlink(temporary).catch(() => undefined);
   }
 }
 

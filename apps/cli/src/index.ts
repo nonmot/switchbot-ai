@@ -12,6 +12,7 @@ import {
   createDeviceService,
   executeTool,
   publicErrorCode,
+  type Principal,
 } from '@switchbot-ai/core';
 import {
   createSwitchBotClient,
@@ -33,6 +34,11 @@ import {
 } from './oauth-client.js';
 import { privateDirectory } from './token-store.js';
 import { callRemoteCommand, type RemoteCommand } from './remote.js';
+import {
+  registerDiyButton,
+  registrationTerminal,
+  type RegistrationTerminal,
+} from './register-diy.js';
 import { bootstrapOwner } from './bootstrap-owner.js';
 
 export * from './args.js';
@@ -46,6 +52,7 @@ export interface CliOptions {
   stderr?: (text: string) => void;
   clientOptions?: SwitchBotClientOptions;
   fetch?: typeof fetch;
+  registrationTerminal?: RegistrationTerminal;
   browser?: (url: URL) => Promise<void>;
 }
 function object(value: unknown): Record<string, unknown> {
@@ -152,6 +159,23 @@ export async function runCli(
     const directory =
       process.env.SWITCHBOT_AI_CONFIG_DIR ??
       join(homedir(), '.config', 'switchbot-ai');
+    const directPrincipal: Principal = {
+      subject: 'local-direct',
+      scopes: ['devices:read', 'devices:control'],
+    };
+    if (parsed.mode === 'register-diy') {
+      await registerDiyButton({
+        configPath: parsed.configPath ?? join(directory, 'devices.json'),
+        credentialsPath:
+          parsed.credentialsPath ?? join(directory, 'credentials.json'),
+        principal: directPrincipal,
+        terminal: options.registrationTerminal ?? registrationTerminal(),
+        ...(options.clientOptions
+          ? { clientOptions: options.clientOptions }
+          : {}),
+      });
+      return 0;
+    }
     if (parsed.mode === 'direct') {
       const config = parsed.configPath
         ? await readPrivateJson(parsed.configPath)
@@ -165,10 +189,7 @@ export async function runCli(
       );
       const result = await executeTool(
         service,
-        {
-          subject: 'local-direct',
-          scopes: ['devices:read', 'devices:control'],
-        },
+        directPrincipal,
         parsed.tool,
         parsed.input,
       );

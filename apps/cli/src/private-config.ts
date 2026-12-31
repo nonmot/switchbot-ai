@@ -1,7 +1,54 @@
 import { constants } from 'node:fs';
-import { lstat, open } from 'node:fs/promises';
+import { lstat, open, unlink } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { AppError } from '@switchbot-ai/core';
+import { privateDirectory, writePrivateFile } from './token-store.js';
+
+const maxBytes = 65_536;
+
+export function readRegistrationConfig(filePath: string): Promise<unknown> {
+  return readJson(filePath, true, { value: undefined });
+}
+
+/** Serialize registration writers and reject changes made during prompting. */
+export async function updateRegistrationConfig(
+  filePath: string,
+  previous: unknown,
+  next: unknown,
+): Promise<boolean> {
+  const path = resolve(filePath);
+  if (Buffer.byteLength(JSON.stringify(next)) > maxBytes)
+    throw new AppError('configuration_error');
+  try {
+    await privateDirectory(dirname(path));
+    const lockPath = `${path}.lock`;
+    const lock = await open(
+      lockPath,
+      constants.O_WRONLY |
+        constants.O_CREAT |
+        constants.O_EXCL |
+        constants.O_NOFOLLOW,
+      0o600,
+    );
+    try {
+      return await writePrivateFile(path, next, {
+        createOnly: previous === undefined,
+        async verifySnapshot() {
+          if (
+            JSON.stringify(await readRegistrationConfig(path)) !==
+            JSON.stringify(previous)
+          )
+            throw new AppError('configuration_error');
+        },
+      });
+    } finally {
+      await lock.close().catch(() => undefined);
+      await unlink(lockPath).catch(() => undefined);
+    }
+  } catch {
+    throw new AppError('configuration_error');
+  }
+}
 
 /** Reads only owner-private regular files; no auto-creation or permission repair. */
 export async function readPrivateJson(filePath: string): Promise<unknown> {
@@ -11,7 +58,7 @@ export async function readPrivateJson(filePath: string): Promise<unknown> {
 export async function readDefaultDeviceConfig(
   filePath: string,
 ): Promise<unknown> {
-  return readJson(filePath, true, { devices: [] });
+  return readJson(filePath, true, { value: { devices: [] } });
 }
 
 /** Public connection configuration contains only a URL, never credentials. */
@@ -22,7 +69,7 @@ export async function readPublicJson(filePath: string): Promise<unknown> {
 async function readJson(
   filePath: string,
   privateOnly: boolean,
-  missingFallback?: unknown,
+  missingFallback?: { value: unknown },
 ): Promise<unknown> {
   if (
     (process.platform !== 'darwin' && process.platform !== 'linux') ||
@@ -47,7 +94,6 @@ async function readJson(
       constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
     );
     const info = await handle.stat();
-    const maxBytes = 65_536;
     if (
       !info.isFile() ||
       (privateOnly
@@ -81,7 +127,7 @@ async function readJson(
       'code' in error &&
       error.code === 'ENOENT'
     )
-      return missingFallback;
+      return missingFallback.value;
     throw new AppError('configuration_error');
   } finally {
     await handle?.close();

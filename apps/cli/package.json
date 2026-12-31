@@ -14,6 +14,8 @@
     }
   },
   "files": [
+    "dist/apply-device-config.js",
+    "dist/apply-device-config.d.ts",
     "dist/args.js",
     "dist/args.d.ts",
     "dist/bootstrap-owner.js",

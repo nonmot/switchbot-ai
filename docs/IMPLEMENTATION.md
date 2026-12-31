@@ -155,3 +155,9 @@ Node.js 24.14.0・pnpm 10.34.9で `pnpm run check` が成功した。単体403�
 - モックで標準4コマンド、親Hubの不在・重複・種別不一致、親Hub付け替え後に旧参照から操作POSTが送信されないこと、専用OFFの未確認設定が公開参照にも適用されること、リモート応答喪失時の再送防止を確認した。
 - API受付後も実状態は `unknown`。実機操作とリモートCIは未実施。TVとDIYはPR3で扱う。
 - Node.js 24.14.0／pnpm 10.34.9で、ローカル待ち受けを許可して `pnpm run check` が成功した。単体415件、Workers結合87件、CLI結合2件、tooling 12件、Wrangler dry-run、CLI pack検査が通過した。
+
+## DIY登録 PR2のWorker設定適用
+
+- `apply_device_config` は対象環境の非公開ファイルを既存スキーマで検証し、対象と設定件数を表示してから `DEVICE_CONFIG` を全文置換する。手順と正本の管理方法は [セットアップ](SETUP.md#環境別の設定をcliでworkerに適用する) を参照。
+- CLIのfetchモックでは、全項目の送信、API受付、権限拒否、切断時の結果不明と非再送、秘密値の非表示、環境とWorker名の不一致、DIY登録なしの拒否を検証する。CLIパッケージの検査でも環境不一致の拒否を確認する。
+- Cloudflare本番APIへの送信と実機確認は未実施。

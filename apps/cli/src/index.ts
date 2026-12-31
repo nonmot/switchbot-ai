@@ -39,6 +39,7 @@ import {
   registrationTerminal,
   type RegistrationTerminal,
 } from './register-diy.js';
+import { applyDeviceConfig } from './apply-device-config.js';
 import { bootstrapOwner } from './bootstrap-owner.js';
 
 export * from './args.js';
@@ -128,6 +129,19 @@ export async function runCli(
       return 0;
     }
     json = parsed.json;
+    if (parsed.mode === 'apply-device-config') {
+      const status = await applyDeviceConfig(
+        parsed,
+        options.fetch ?? fetch,
+        stderr,
+      );
+      if (json)
+        stdout(`${JSON.stringify({ ok: status === 'accepted', status })}\n`);
+      else stderr(`Cloudflare DEVICE_CONFIG update: ${status}.\n`);
+      if (status === 'unknown')
+        stderr('Check the Worker deployment before applying again.\n');
+      return { accepted: 0, access_denied: 3, rejected: 4, unknown: 5 }[status];
+    }
     if (parsed.mode === 'bootstrap-owner') {
       const credentials = object(await readPrivateJson(parsed.credentialsPath));
       const loopbackPort = parsed.loopbackPort ?? credentials.loopbackPort;

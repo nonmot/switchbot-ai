@@ -132,3 +132,11 @@ Hub 2対応の最終文書レビューと最新headのCI照合の証跡は対応
 - 公式の機器一覧と状態の型表はいずれも `deviceType: "Curtain3"` を定義する。状態表は `slidePosition` を文字列、`battery` を段階報告される整数として記載している。位置指定の方向は0が全開、100が全閉。 [SwitchBot APIのCurtain 3仕様](https://github.com/OpenWonderLabs/SwitchBotAPI/blob/main/devices/curtains-blinds/curtain-3.md)
 - ユーザーの実機確認では、全開時の状態応答で `slidePosition` が数値の `0` だった。実装はこれを `openPercent: 100` に変換する。全閉時の `slidePosition: 100` はモックで検証し、実機では未確認。
 - ローカル検証では整形・lint・型検査と対象の単体テスト298件が成功した。ローカル待ち受けを許可した環境で CLI と Worker の結合テスト2件が成功した。サンドボックス内の全チェックと Workers 結合テストは `127.0.0.1` の待ち受けが `EPERM` で拒否されたため、主担当の環境で `pnpm run check` を実行する。
+
+## Curtain 3の開度指定
+
+モックで開度0・50・75・100のAPIパラメーターと、直接・遠隔CLIからの50%指定を確認した。操作権限と非公開設定の不足、一覧の代表・メンバーの不一致、メンバーの未校正・所属不一致・オフライン・状態ID不一致は送信前に停止する。POSTのタイムアウトは受付不明となり、送信は1回。旧CLIが読む `list_devices.actions` は既存契約を維持し、新操作の発見にはMCPの `tools/list` を使う。
+
+モックの受付結果と実際の開度は別に扱う。実機の操作・受付応答・到達開度は未検証。
+
+Node.js 24.14.0・pnpm 10.34.9で `pnpm run check` が成功した。単体403件、Workers結合86件、CLI・Worker結合2件、tooling 12件、Wrangler dry-run、CLI pack検査が成功。最初のサンドボックス実行はOAuthテストのループバック待ち受け制限で停止し、ローカル待ち受けを許可した再実行で解消した。

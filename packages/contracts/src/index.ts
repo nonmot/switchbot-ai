@@ -11,12 +11,14 @@ export type FoundationStatus = z.infer<typeof foundationStatusSchema>;
 export const deviceAliasSchema = z.string().regex(/^[a-z][a-z0-9_-]{0,47}$/);
 export const scopeSchema = z.enum(['devices:read', 'devices:control']);
 export type Scope = z.infer<typeof scopeSchema>;
+const percentSchema = z.number().int().min(0).max(100);
+const actionSchema = z.enum(['turn_light_off', 'set_curtain_position']);
 export const toolNameSchema = z.enum([
   'list_devices',
   'get_climate',
   'get_room_light_level',
   'get_device_status',
-  'turn_light_off',
+  ...actionSchema.options,
 ]);
 export type ToolName = z.infer<typeof toolNameSchema>;
 
@@ -26,6 +28,9 @@ export const toolInputSchemas = {
   get_room_light_level: z.object({ device: deviceAliasSchema }).strict(),
   get_device_status: z.object({ device: deviceAliasSchema }).strict(),
   turn_light_off: z.object({ device: deviceAliasSchema }).strict(),
+  set_curtain_position: z
+    .object({ device: deviceAliasSchema, openPercent: percentSchema })
+    .strict(),
 } as const;
 
 export const publicErrorCodeSchema = z.enum([
@@ -107,7 +112,6 @@ export const roomLightLevelResultSchema = z
   .strict();
 export type RoomLightLevelResult = z.infer<typeof roomLightLevelResultSchema>;
 
-const percentSchema = z.number().int().min(0).max(100);
 export const deviceStatusResultSchema = z
   .object({
     device: deviceAliasSchema,
@@ -119,42 +123,58 @@ export type DeviceStatusResult = z.infer<typeof deviceStatusResultSchema>;
 
 const operationBase = {
   device: deviceAliasSchema,
-  action: z.literal('turn_light_off'),
   actualState: z.literal('unknown'),
   stateVerified: z.literal(false),
 };
-export const operationResultSchema = z.discriminatedUnion('status', [
-  z
-    .object({
-      ...operationBase,
-      status: z.literal('accepted'),
-      commandAccepted: z.literal(true),
-    })
-    .strict(),
-  z
-    .object({
-      ...operationBase,
-      status: z.literal('rejected'),
-      commandAccepted: z.literal(false),
-      reason: publicErrorCodeSchema,
-    })
-    .strict(),
-  z
-    .object({
-      ...operationBase,
-      status: z.literal('unknown'),
-      commandAccepted: z.null(),
-      reason: publicErrorCodeSchema,
-    })
-    .strict(),
-  z
-    .object({
-      ...operationBase,
-      status: z.literal('not_attempted'),
-      commandAccepted: z.literal(false),
-      reason: publicErrorCodeSchema,
-    })
-    .strict(),
+function operationResultFor<T extends z.ZodRawShape>(action: T) {
+  return z.discriminatedUnion('status', [
+    z
+      .object({
+        ...operationBase,
+        ...action,
+        status: z.literal('accepted'),
+        commandAccepted: z.literal(true),
+      })
+      .strict(),
+    z
+      .object({
+        ...operationBase,
+        ...action,
+        status: z.literal('rejected'),
+        commandAccepted: z.literal(false),
+        reason: publicErrorCodeSchema,
+      })
+      .strict(),
+    z
+      .object({
+        ...operationBase,
+        ...action,
+        status: z.literal('unknown'),
+        commandAccepted: z.null(),
+        reason: publicErrorCodeSchema,
+      })
+      .strict(),
+    z
+      .object({
+        ...operationBase,
+        ...action,
+        status: z.literal('not_attempted'),
+        commandAccepted: z.literal(false),
+        reason: publicErrorCodeSchema,
+      })
+      .strict(),
+  ]);
+}
+const lightOperationResultSchema = operationResultFor({
+  action: z.literal('turn_light_off'),
+});
+const curtainOperationResultSchema = operationResultFor({
+  action: z.literal('set_curtain_position'),
+  requestedOpenPercent: percentSchema,
+});
+export const operationResultSchema = z.union([
+  lightOperationResultSchema,
+  curtainOperationResultSchema,
 ]);
 export type OperationResult = z.infer<typeof operationResultSchema>;
 export const toolResultSchemas = {
@@ -162,7 +182,8 @@ export const toolResultSchemas = {
   get_climate: climateResultSchema,
   get_room_light_level: roomLightLevelResultSchema,
   get_device_status: deviceStatusResultSchema,
-  turn_light_off: operationResultSchema,
+  turn_light_off: lightOperationResultSchema,
+  set_curtain_position: curtainOperationResultSchema,
 } as const;
 export type ToolInputMap = {
   [K in ToolName]: z.infer<(typeof toolInputSchemas)[K]>;

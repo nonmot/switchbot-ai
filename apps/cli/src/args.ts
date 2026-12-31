@@ -36,10 +36,10 @@ export interface BootstrapArgs {
 export type CliArgs =
   DirectArgs | RemoteArgs | SessionArgs | BootstrapArgs | { mode: 'help' };
 export const CLI_HELP = `Usage:
-  switchbot-ai <list_devices|get_climate ALIAS|get_room_light_level ALIAS|get_device_status ALIAS|turn_light_off ALIAS> --server https://WORKER/mcp [--json]
+  switchbot-ai <list_devices|get_climate ALIAS|get_room_light_level ALIAS|get_device_status ALIAS|turn_light_off ALIAS|set_curtain_position ALIAS OPEN_PERCENT> --server https://WORKER/mcp [--json]
   switchbot-ai <login|logout> --server https://WORKER/mcp
   switchbot-ai bootstrap-owner --credentials secrets/google-staging.json [--port 42813] [--output secrets/owner-staging.json]
-  switchbot-ai --direct <list_devices|get_climate ALIAS|get_room_light_level ALIAS|get_device_status ALIAS|turn_light_off ALIAS> [--config PATH] [--credentials PATH] [--json]
+  switchbot-ai --direct <list_devices|get_climate ALIAS|get_room_light_level ALIAS|get_device_status ALIAS|turn_light_off ALIAS|set_curtain_position ALIAS OPEN_PERCENT> [--config PATH] [--credentials PATH] [--json]
 
 Remote mode is the default. --config may select a public JSON {"serverUrl":"https://WORKER/mcp"} file.
 Default remote config: ~/.config/switchbot-ai/connection.json; private tokens stay in its token-cache directory.
@@ -122,21 +122,28 @@ export function parseArgs(args: readonly string[]): CliArgs {
   const tool = toolNameSchema.safeParse(
     command ? (aliases[command] ?? command) : undefined,
   );
-  if (
-    !tool.success ||
-    positional.length !== (tool.data === 'list_devices' ? 1 : 2)
-  )
-    throw new AppError('invalid_input');
-  const input = tool.data === 'list_devices' ? {} : { device: positional[1] };
-  if (!toolInputSchemas[tool.data].safeParse(input).success)
-    throw new AppError('invalid_input');
+  if (!tool.success) throw new AppError('invalid_input');
+  const [, device, percent] = positional;
+  const input =
+    tool.data === 'list_devices' && positional.length === 1
+      ? {}
+      : tool.data === 'set_curtain_position' &&
+          positional.length === 3 &&
+          percent &&
+          /^[0-9]{1,3}$/.test(percent)
+        ? { device, openPercent: Number(percent) }
+        : positional.length === 2 && tool.data !== 'list_devices'
+          ? { device }
+          : undefined;
+  const parsedInput = toolInputSchemas[tool.data].safeParse(input);
+  if (!parsedInput.success) throw new AppError('invalid_input');
   if (flags.has('--direct')) {
     if (serverUrl) throw new AppError('invalid_input');
     return {
       ...common,
       mode: 'direct',
       tool: tool.data,
-      input: input as ToolInputMap[ToolName],
+      input: parsedInput.data,
       ...(credentialsPath ? { credentialsPath } : {}),
     };
   }
@@ -145,7 +152,7 @@ export function parseArgs(args: readonly string[]): CliArgs {
     ...common,
     mode: 'remote',
     tool: tool.data,
-    input: input as ToolInputMap[ToolName],
+    input: parsedInput.data,
     ...(serverUrl ? { serverUrl } : {}),
   };
 }

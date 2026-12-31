@@ -42,7 +42,11 @@ export function formatHuman(envelope: PublicEnvelope): string {
     return `${result.device}: ambient light level ${result.lightLevel}/20.`;
   if ('openPercent' in result)
     return `${result.device}: ${result.openPercent}% open, battery level ${result.battery}/100.`;
-  const prefix = `${result.device} ${result.action}: `;
+  const request =
+    result.action === 'set_curtain_position'
+      ? ` (requested ${result.requestedOpenPercent}% open)`
+      : '';
+  const prefix = `${result.device} ${result.action}${request}: `;
   if (result.status === 'accepted')
     return `${prefix}API accepted; actual state unverified.`;
   if (result.status === 'unknown')

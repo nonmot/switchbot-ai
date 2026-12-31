@@ -1,6 +1,7 @@
 import {
   deviceStatusResultSchema,
   roomLightLevelResultSchema,
+  toolInputSchemas,
 } from '@switchbot-ai/contracts';
 import { z } from 'zod';
 import {
@@ -54,7 +55,13 @@ export async function signSwitchBotRequest(
 
 const inventorySchema = z.object({
   deviceList: z.array(
-    z.object({ deviceId: z.string().min(1), deviceType: z.string().min(1) }),
+    z.object({
+      deviceId: z.string().min(1),
+      deviceType: z.string().min(1),
+      group: z.unknown().optional(),
+      master: z.unknown().optional(),
+      curtainDevicesIds: z.unknown().optional(),
+    }),
   ),
   infraredRemoteList: z.array(
     z.object({
@@ -83,6 +90,8 @@ const curtainStatusSchema = deviceStatusSchema.extend({
       .transform(Number),
   ]),
   battery: deviceStatusResultSchema.shape.battery,
+  calibrate: z.unknown().optional(),
+  group: z.unknown().optional(),
 });
 const climateStatusSchema = hubStatusSchema.extend({
   temperature: z.number().finite(),
@@ -96,12 +105,12 @@ const responseSchema = z.object({
   body: z.unknown().optional(),
   message: z.string().optional(),
 });
-// Official IR command examples document body:{} only. Undocumented nested
-// item results, command IDs and extra fields cannot establish acceptance.
-const irAcknowledgementSchema = z.object({}).strict();
+// The Bot and IR command examples document an empty body.
+// Unrecognized response shapes leave acceptance unconfirmed.
+const emptyAcknowledgementSchema = z.object({}).strict();
 const rejectionEnvelopeSchema = z.object({
   statusCode: z.number().int().optional(),
-  body: irAcknowledgementSchema.optional(),
+  body: emptyAcknowledgementSchema.optional(),
   message: z.string().optional(),
 });
 const privateDeviceIdSchema = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/);
@@ -219,8 +228,8 @@ export function createSwitchBotClient(
     throw new AppError('configuration_error');
 
   async function request(
-    method: 'GET' | 'POST',
     path: string,
+    command?: { command: 'turnOff' | 'setPosition'; parameter: string },
     onInvoke: () => void = () => undefined,
   ): Promise<{ status: number; data: unknown }> {
     const controller = new AbortController();
@@ -242,7 +251,7 @@ export function createSwitchBotClient(
       if (controller.signal.aborted) throw new AppError('timeout');
       onInvoke();
       const response = await fetcher(`${SWITCHBOT_API_ORIGIN}/v1.1${path}`, {
-        method,
+        method: command ? 'POST' : 'GET',
         redirect: 'error',
         signal: controller.signal,
         headers: {
@@ -252,12 +261,11 @@ export function createSwitchBotClient(
           nonce: requestNonce,
           'Content-Type': 'application/json',
         },
-        ...(method === 'POST'
+        ...(command
           ? {
               body: JSON.stringify({
                 commandType: 'command',
-                command: 'turnOff',
-                parameter: 'default',
+                ...command,
               }),
             }
           : {}),
@@ -278,7 +286,7 @@ export function createSwitchBotClient(
     }
   }
   async function read(path: string): Promise<unknown> {
-    const { status, data } = await request('GET', path);
+    const { status, data } = await request(path);
     const parsed = responseSchema.safeParse(data);
     if (
       status < 200 ||
@@ -319,7 +327,7 @@ export function createSwitchBotClient(
       throw new AppError('configuration_error');
     return readDeviceStatus(deviceId, expectedDeviceType, schema);
   }
-  return {
+  const client: SwitchBotPort = {
     async listInventory(): Promise<Inventory> {
       const result = inventorySchema.safeParse(await read('/devices'));
       if (!result.success) throw new AppError('invalid_response');
@@ -345,57 +353,84 @@ export function createSwitchBotClient(
     getCurtainStatus(deviceId: string) {
       return readDeviceStatus(deviceId, 'Curtain3', curtainStatusSchema);
     },
-    async turnLightOff(deviceId: string): Promise<CommandOutcome> {
-      if (!privateDeviceIdSchema.safeParse(deviceId).success)
+    turnLightOff(deviceId) {
+      return sendCommand(deviceId, {
+        command: 'turnOff',
+        parameter: 'default',
+      });
+    },
+    async setCurtainPosition(deviceId, openPercent) {
+      if (
+        !toolInputSchemas.set_curtain_position.shape.openPercent.safeParse(
+          openPercent,
+        ).success
+      )
         return {
           status: 'not_attempted',
           commandAccepted: false,
-          reason: 'configuration_error',
+          reason: 'invalid_input',
         };
-      let invoked = false;
-      try {
-        const { status, data } = await request(
-          'POST',
-          `/devices/${encodeURIComponent(deviceId)}/commands`,
-          () => {
-            invoked = true;
-          },
-        );
-        const code = apiCode(data);
-        const parsed = responseSchema.safeParse(data);
-        if (
-          status >= 200 &&
-          status < 300 &&
-          parsed.success &&
-          parsed.data.statusCode === 100 &&
-          irAcknowledgementSchema.safeParse(parsed.data.body).success
-        )
-          return { status: 'accepted', commandAccepted: true };
-        if (
-          status < 500 &&
-          status >= 200 &&
-          (status < 300 || rejectionStatuses.has(status)) &&
-          code !== 100 &&
-          rejectionEnvelopeSchema.safeParse(data).success &&
-          (rejectionStatuses.has(status) ||
-            (code !== undefined && apiRejections.has(code)))
-        )
-          return {
-            status: 'rejected',
-            commandAccepted: false,
-            reason: reasonFor(status, code),
-          };
-        return {
-          status: 'unknown',
-          commandAccepted: null,
-          reason: reasonFor(status, code),
-        };
-      } catch (error) {
-        const reason = error instanceof AppError ? error.code : 'network_error';
-        return invoked
-          ? { status: 'unknown', commandAccepted: null, reason }
-          : { status: 'not_attempted', commandAccepted: false, reason };
-      }
+      return sendCommand(deviceId, {
+        command: 'setPosition',
+        parameter: `0,ff,${100 - openPercent}`,
+      });
     },
   };
+
+  async function sendCommand(
+    deviceId: string,
+    command: { command: 'turnOff' | 'setPosition'; parameter: string },
+  ): Promise<CommandOutcome> {
+    if (!privateDeviceIdSchema.safeParse(deviceId).success)
+      return {
+        status: 'not_attempted',
+        commandAccepted: false,
+        reason: 'configuration_error',
+      };
+    let invoked = false;
+    try {
+      const { status, data } = await request(
+        `/devices/${encodeURIComponent(deviceId)}/commands`,
+        command,
+        () => {
+          invoked = true;
+        },
+      );
+      const code = apiCode(data);
+      const parsed = responseSchema.safeParse(data);
+      if (
+        status >= 200 &&
+        status < 300 &&
+        parsed.success &&
+        parsed.data.statusCode === 100 &&
+        emptyAcknowledgementSchema.safeParse(parsed.data.body).success
+      )
+        return { status: 'accepted', commandAccepted: true };
+      if (
+        status < 500 &&
+        status >= 200 &&
+        (status < 300 || rejectionStatuses.has(status)) &&
+        code !== 100 &&
+        rejectionEnvelopeSchema.safeParse(data).success &&
+        (rejectionStatuses.has(status) ||
+          (code !== undefined && apiRejections.has(code)))
+      )
+        return {
+          status: 'rejected',
+          commandAccepted: false,
+          reason: reasonFor(status, code),
+        };
+      return {
+        status: 'unknown',
+        commandAccepted: null,
+        reason: reasonFor(status, code),
+      };
+    } catch (error) {
+      const reason = error instanceof AppError ? error.code : 'network_error';
+      return invoked
+        ? { status: 'unknown', commandAccepted: null, reason }
+        : { status: 'not_attempted', commandAccepted: false, reason };
+    }
+  }
+  return client;
 }

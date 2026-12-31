@@ -12,6 +12,7 @@ import type { ConnectionOptions } from './oauth-client.js';
 
 export type RemoteCommand =
   | { action: 'list' }
+  | { action: 'setPosition'; device: string; openPercent: number }
   | {
       action: 'status' | 'lightLevel' | 'deviceStatus' | 'off';
       device: string;
@@ -25,6 +26,7 @@ export interface RemoteToolNames {
   off: string;
   lightLevel?: string;
   deviceStatus?: string;
+  setPosition?: string;
 }
 const defaultToolNames = {
   list: 'list_devices',
@@ -32,7 +34,18 @@ const defaultToolNames = {
   lightLevel: 'get_room_light_level',
   deviceStatus: 'get_device_status',
   off: 'turn_light_off',
+  setPosition: 'set_curtain_position',
 } as const satisfies Record<RemoteCommand['action'], ToolName>;
+
+function commandArgs(command: RemoteCommand, deviceArgument = 'device') {
+  if (command.action === 'list') return {};
+  return {
+    [deviceArgument]: command.device,
+    ...(command.action === 'setPosition'
+      ? { openPercent: command.openPercent }
+      : {}),
+  };
+}
 
 export class RemoteToolUnavailableError extends Error {
   constructor() {
@@ -55,6 +68,8 @@ export async function callRemoteTool<T>(
     deviceArgument?: string;
   },
 ): Promise<T> {
+  const command = options.command;
+  const control = command.action === 'off' || command.action === 'setPosition';
   const oauth = new CliOAuth(options);
   return oauth.authorized(async (accessToken) => {
     const client = new Client(
@@ -82,19 +97,15 @@ export async function callRemoteTool<T>(
     });
     try {
       await client.connect(transport);
-      const command = options.command;
       const names = options.toolNames ?? defaultToolNames;
-      const args =
-        command.action === 'list'
-          ? {}
-          : { [options.deviceArgument ?? 'device']: command.device };
-      if (command.action === 'off') {
+      const name = names[command.action] ?? defaultToolNames[command.action];
+      if (control) {
         let cursor: string | undefined;
         let available = false;
         const cursors = new Set<string>();
         do {
           const page = await client.listTools(cursor ? { cursor } : {});
-          if (page.tools.some((tool) => tool.name === names.off)) {
+          if (page.tools.some((tool) => tool.name === name)) {
             available = true;
             break;
           }
@@ -110,8 +121,8 @@ export async function callRemoteTool<T>(
       callPending = true;
       const result = CallToolResultSchema.parse(
         await client.callTool({
-          name: names[command.action] ?? defaultToolNames[command.action],
-          arguments: args,
+          name,
+          arguments: commandArgs(command, options.deviceArgument),
         }),
       );
       if (!result.structuredContent)
@@ -119,8 +130,7 @@ export async function callRemoteTool<T>(
       return options.resultSchema.parse(result.structuredContent);
     } catch (error) {
       if (error instanceof RemoteToolUnavailableError) throw error;
-      if (dispatched && options.command.action === 'off')
-        throw new RemoteCallUncertainError();
+      if (dispatched && control) throw new RemoteCallUncertainError();
       // eslint-disable-next-line preserve-caught-error -- Protocol error causes can contain credential-bearing response bodies.
       throw new Error('Remote request failed; command was not replayed.');
     } finally {
@@ -134,9 +144,8 @@ export async function callRemoteCommand(
   options: ConnectionOptions & { command: RemoteCommand },
 ): Promise<PublicEnvelope> {
   const tool = defaultToolNames[options.command.action];
-  const input =
-    options.command.action === 'list' ? {} : { device: options.command.device };
-  toolInputSchemas[tool].parse(input);
+  const command = options.command;
+  toolInputSchemas[tool].parse(commandArgs(command));
   try {
     return await callRemoteTool({
       ...options,
@@ -156,36 +165,37 @@ export async function callRemoteCommand(
     });
   } catch (error) {
     if (
-      error instanceof RemoteToolUnavailableError &&
-      options.command.action === 'off'
+      (command.action === 'off' || command.action === 'setPosition') &&
+      (error instanceof RemoteToolUnavailableError ||
+        error instanceof RemoteCallUncertainError)
     ) {
+      const action =
+        command.action === 'setPosition'
+          ? {
+              action: 'set_curtain_position' as const,
+              requestedOpenPercent: command.openPercent,
+            }
+          : { action: 'turn_light_off' as const };
+      const outcome =
+        error instanceof RemoteToolUnavailableError
+          ? {
+              status: 'not_attempted' as const,
+              commandAccepted: false as const,
+              reason: 'unsupported_operation' as const,
+            }
+          : {
+              status: 'unknown' as const,
+              commandAccepted: null,
+              reason: 'network_error' as const,
+            };
       return {
         ok: true,
         result: {
-          device: options.command.device,
-          action: 'turn_light_off',
-          status: 'not_attempted',
-          commandAccepted: false,
+          device: command.device,
+          ...action,
+          ...outcome,
           actualState: 'unknown',
           stateVerified: false,
-          reason: 'unsupported_operation',
-        },
-      };
-    }
-    if (
-      error instanceof RemoteCallUncertainError &&
-      options.command.action === 'off'
-    ) {
-      return {
-        ok: true,
-        result: {
-          device: options.command.device,
-          action: 'turn_light_off',
-          status: 'unknown',
-          commandAccepted: null,
-          actualState: 'unknown',
-          stateVerified: false,
-          reason: 'network_error',
         },
       };
     }

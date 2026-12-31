@@ -39,6 +39,16 @@ CLIのJSONと人向け表示、MCPのstructuredContentとテキストは同じ�
 
 ## Curtain 3の状態
 
-`get_device_status` は `devices:read` を要求し、非公開設定の `kind: "curtain3"` で登録した機器だけを対象とする。毎回取得する物理機器一覧と状態応答の両方で、機器IDと `deviceType: "Curtain3"` を照合する。一覧で照合できた機器は `readable: ["status"]`、`actions: []` として公開する。
+`get_device_status` は `devices:read` を要求し、非公開設定の `kind: "curtain3"` で登録した機器だけを対象とする。毎回取得する物理機器一覧と状態応答の両方で、機器IDと `deviceType: "Curtain3"` を照合する。一覧で照合できた機器は `readable: ["status"]` として公開する。
 
 公開結果は `{"device":"living-curtain","openPercent":100,"battery":80}`。APIの `slidePosition` は0〜100の整数または正規の10進整数文字列を受け付け、`100 - slidePosition` で開度に変換する。 `battery` は0〜100の整数の生のAPI報告値で、段階値として報告される場合がある。 `onlineStatus` の欠損は許容し、明示的なオフラインは `device_offline`、状態の照合不一致と不正値は `invalid_response` を返す。
+
+## Curtain 3の開度指定
+
+`set_curtain_position` は `{"device":"living-curtain","openPercent":50}` を受け付ける。開度は0（全閉）〜100（全開）の整数で、`devices:control` と非公開設定の `positionControl` が必要。設定のある機器が存在すれば MCP ツールを公開する。操作は `tools/list` で発見できる。 `list_devices.actions` は既存の専用照明OFFのみを扱う。
+
+- 単体モードは一覧と対象の状態で `group: false` を要求する。一覧にグループ所属を示す情報があれば送信前に停止する。
+- グループモードは代表機器の設定に、代表を含む全メンバーの実IDを登録する。最新一覧で全員が重複なしの Curtain 3 であり、全員の `group: true` と `curtainDevicesIds` が設定に一致し、指定した代表だけが `master: true` であることを確認する。該当する代表1台にだけ送信する。
+- 単体または全グループメンバーの最新状態でID・機種・所属と `calibrate: true` を確認する。明示的なオフラインを拒否する。公式の Curtain 3 状態に `onlineStatus` は定義されておらず、省略を許容する。操作許可や構成、校正を確認できない場合は送信前に停止する。
+
+[公式 Curtain 3 仕様](https://github.com/OpenWonderLabs/SwitchBotAPI/blob/main/devices/curtains-blinds/curtain-3.md)に従い、`setPosition` のパラメーターを `0,ff,<100 - openPercent>` に変換する。開度50のコマンドは `0,ff,50`。操作結果には `action: "set_curtain_position"` と `requestedOpenPercent` を返す。受付成功は HTTP 2xx、API `statusCode: 100`、空の `body: {}` で判定する。実機の応答形式は未検証で、認識できない応答は受付不明として扱う。操作結果の `actualState` は常に `"unknown"`、`stateVerified` は常に `false`。送信後の受付不明は自動再送しない。

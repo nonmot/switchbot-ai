@@ -11,7 +11,7 @@
 | `get_room_light_level` | `device`                                                           | Hub 2の明るさを公式仕様どおり1〜20の整数の段階値で返す。MCPとdirect／remote CLIに実装済み。実機照合は未実施                           |
 | `get_device_status`    | `device`                                                           | 登録済み Curtain 3 の開度と電池残量のAPI報告値を返す。MCPとdirect／remote CLIに実装済み。全開はユーザー確認済み、全閉はモック検証のみ |
 | `turn_light_on`        | `device`                                                           | 点灯に対応する許可済み照明を操作する。別の照明の消灯は、既存 `turn_light_off` の対象拡張を検討する                                    |
-| `set_curtain_position` | `device`、`position`                                               | 開度を0（全閉）〜100（全開）の整数で指定。対応機種とAPIの値の向きを確認する                                                           |
+| `set_curtain_position` | `device`、`openPercent`                                            | 許可済み Curtain 3 を0（全閉）〜100（全開）の整数で指定する。MCPと直接・遠隔CLIに対応。実機操作は未検証                               |
 | `set_ac`               | `device`、`power`、必要に応じて `mode`、`temperatureC`、`fanSpeed` | 対応する操作の組み合わせと値域を型番・登録方式ごとに確認する。機器に必要な設定が足りない場合は送信前に拒否する                        |
 
 `list_devices` では機器ごとの利用可能な操作を返し、AIが呼び出し前に確認できるようにする。既存の厳格な結果スキーマとCLIの互換性を確認し、項目を追加する場合は既存クライアントを含むテストを通す。互換性を保てない場合は機器能力を返す別ツールを検討する。

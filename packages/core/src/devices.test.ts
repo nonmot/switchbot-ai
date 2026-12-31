@@ -67,6 +67,12 @@ describe.each([
         slidePosition: 0,
         battery: 80,
       })),
+      setCurtainPosition: vi.fn<SwitchBotPort['setCurtainPosition']>(
+        async () => ({
+          status: 'accepted',
+          commandAccepted: true,
+        }),
+      ),
       turnLightOff: vi.fn<SwitchBotPort['turnLightOff']>(async () => ({
         status: 'accepted',
         commandAccepted: true,
@@ -80,7 +86,143 @@ describe.each([
     expect(port.getHubLightLevel).not.toHaveBeenCalled();
     expect(port.getCurtainStatus).not.toHaveBeenCalled();
     expect(port.turnLightOff).not.toHaveBeenCalled();
+    expect(port.setCurtainPosition).not.toHaveBeenCalled();
   }
+
+  it('requires explicit position opt-in and control scope before any upstream access', async () => {
+    const curtain = {
+      kind: 'curtain3',
+      alias: 'curtain',
+      deviceId: 'PRIVATE_CURTAIN',
+    };
+    const input = { device: 'curtain', openPercent: 50 };
+    const disabled = setup({ devices: [curtain] });
+    expect(
+      await disabled.service.setCurtainPosition(owner, input),
+    ).toMatchObject({
+      status: 'not_attempted',
+      reason: 'unsupported_operation',
+    });
+    noCalls(disabled.port);
+    const enabled = setup({
+      devices: [{ ...curtain, positionControl: { mode: 'standalone' } }],
+    });
+    expect(
+      await enabled.service.setCurtainPosition(
+        { ...owner, scopes: ['devices:read'] },
+        input,
+      ),
+    ).toMatchObject({
+      status: 'not_attempted',
+      reason: 'access_denied',
+    });
+    noCalls(enabled.port);
+  });
+
+  it('revalidates the whole group and its representative before sending exactly one position command', async () => {
+    const representative = 'PRIVATE_CURTAIN';
+    const follower = 'PRIVATE_FOLLOWER';
+    const memberDeviceIds = [representative, follower];
+    const { service, port } = setup({
+      devices: [
+        {
+          kind: 'curtain3',
+          alias: 'curtain',
+          deviceId: representative,
+          positionControl: { mode: 'group', memberDeviceIds },
+        },
+      ],
+    });
+    const input = { device: 'curtain', openPercent: 50 };
+    const row = {
+      deviceType: 'Curtain3',
+      group: true,
+      curtainDevicesIds: [follower, representative],
+    };
+    const master = { ...row, deviceId: representative, master: true };
+    const member = { ...row, deviceId: follower, master: false };
+    const current = { physical: [master, member], infrared: [] };
+    for (const physical of [
+      [master],
+      [
+        { ...master, master: false },
+        { ...member, master: true },
+      ],
+      [master, { ...member, curtainDevicesIds: [representative, 'OTHER'] }],
+      [
+        master,
+        { ...member, curtainDevicesIds: [representative, representative] },
+      ],
+      [master, { ...member, group: undefined }],
+      [master, member, member],
+    ]) {
+      port.listInventory.mockResolvedValueOnce({ physical, infrared: [] });
+      expect(await service.setCurtainPosition(owner, input)).toMatchObject({
+        status: 'not_attempted',
+        reason: 'unsupported_operation',
+      });
+    }
+    expect(port.getCurtainStatus).not.toHaveBeenCalled();
+    port.listInventory.mockResolvedValue(current);
+    const reading = {
+      deviceId: representative,
+      deviceType: 'Curtain3' as const,
+      slidePosition: 0,
+      battery: 80,
+    };
+    for (const [badFollower, reason] of [
+      [{ calibrate: false, group: true }, 'unsupported_operation'],
+      [{ group: true }, 'unsupported_operation'],
+      [{ calibrate: true, group: false }, 'unsupported_operation'],
+      [
+        { calibrate: true, group: true, onlineStatus: 'offline' },
+        'device_offline',
+      ],
+      [
+        { calibrate: true, group: true, deviceId: representative },
+        'invalid_response',
+      ],
+    ] as const) {
+      port.getCurtainStatus.mockImplementation(async (id) => ({
+        ...reading,
+        deviceId: id,
+        ...(id === follower ? badFollower : { calibrate: true, group: true }),
+      }));
+      expect(await service.setCurtainPosition(owner, input)).toMatchObject({
+        status: 'not_attempted',
+        reason,
+      });
+      expect(port.getCurtainStatus).toHaveBeenCalledWith(follower);
+    }
+    expect(port.setCurtainPosition).not.toHaveBeenCalled();
+    port.getCurtainStatus.mockImplementation(async (id) => ({
+      ...reading,
+      deviceId: id,
+      calibrate: true,
+      group: true,
+    }));
+    expect(await service.setCurtainPosition(owner, input)).toEqual({
+      device: 'curtain',
+      action: 'set_curtain_position',
+      requestedOpenPercent: 50,
+      status: 'accepted',
+      commandAccepted: true,
+      actualState: 'unknown',
+      stateVerified: false,
+    });
+    expect(port.setCurtainPosition).toHaveBeenCalledExactlyOnceWith(
+      representative,
+      50,
+    );
+    port.listInventory.mockResolvedValueOnce({
+      physical: [master],
+      infrared: [],
+    });
+    expect(await service.setCurtainPosition(owner, input)).toMatchObject({
+      status: 'not_attempted',
+    });
+    expect(port.setCurtainPosition).toHaveBeenCalledOnce();
+  });
 
   it('rejects missing read scope and non-Curtain3 targets before upstream access', async () => {
     const { service, port } = setup();

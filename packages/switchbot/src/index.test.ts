@@ -424,6 +424,43 @@ describe('command acceptance and uncertainty', () => {
   });
 });
 
+it.each([
+  [0, '0,ff,100'],
+  [50, '0,ff,50'],
+  [75, '0,ff,25'],
+  [100, '0,ff,0'],
+] as const)('maps Curtain 3 opening %i to %s', async (percent, parameter) => {
+  const { client, fetcher } = clientReturning(() => response(100));
+  expect(await client.setCurtainPosition('PRIVATE_CURTAIN', percent)).toEqual({
+    status: 'accepted',
+    commandAccepted: true,
+  });
+  expect(fetcher).toHaveBeenCalledOnce();
+  const [url, init] = fetcher.mock.calls[0]!;
+  expect(url).toBe(
+    `${SWITCHBOT_API_ORIGIN}/v1.1/devices/PRIVATE_CURTAIN/commands`,
+  );
+  expect(init?.method).toBe('POST');
+  expect(JSON.parse(String(init?.body))).toEqual({
+    commandType: 'command',
+    command: 'setPosition',
+    parameter,
+  });
+});
+
+it('keeps a timed-out Curtain 3 POST unknown without resending', async () => {
+  const { client, fetcher } = clientReturning(
+    () => new Promise<Response>(() => undefined),
+    { timeoutMs: 100 },
+  );
+  expect(await client.setCurtainPosition('PRIVATE_CURTAIN', 50)).toEqual({
+    status: 'unknown',
+    commandAccepted: null,
+    reason: 'timeout',
+  });
+  expect(fetcher).toHaveBeenCalledOnce();
+});
+
 it('rejects adapter path injection before issuing a request', async () => {
   const { client, fetcher } = clientReturning(() => response(100));
   await expect(client.getHubClimate('../devices', 'Hub 3')).rejects.toThrow(

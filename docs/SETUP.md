@@ -151,3 +151,9 @@ productionは[環境分離と更新](DEVELOPMENT.md#環境分離と更新)に従
 2. Worker の非公開機器設定に `kind: "curtain3"`、任意の別名、対象の実機IDを追加する。例では別名を `living-curtain` とする。
 
 旧リモート CLI の厳格な結果スキーマは、Curtain 3 が `list_devices` に出ると一覧全体を拒否する。既存機器のみの設定では旧 CLI からも従来どおり一覧を取得できる。 `get_device_status` の `battery` は生のAPI報告値で、段階値の場合がある。
+
+### 開度指定を有効にする
+
+1. Worker の非公開 `DEVICE_CONFIG` または直接CLIの非公開 `devices.json` で、対象の Curtain 3 に `positionControl` を設定する。単体には `{"mode":"standalone"}` を使用する。グループでは代表機器の項目に `{"mode":"group","memberDeviceIds":["MASTER_ID","MEMBER_ID"]}` を設定する。配列には代表を含む全メンバーの実IDを設定する。
+2. Worker の非公開設定を適用する。開度指定を CLI から使う場合は対応版を使用する。MCP では `tools/list` から開度指定を発見できる。
+3. リモート CLI は `set_curtain_position living-curtain 50 --server https://YOUR_WORKER/mcp`、直接 CLI は `--direct set_curtain_position living-curtain 50`。API受付と現在の開度は [公開結果の契約](CONTRACTS.md#curtain-3の開度指定)で確認する。

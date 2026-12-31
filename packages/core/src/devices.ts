@@ -21,6 +21,7 @@ import {
 } from './config.js';
 import { AppError, publicErrorCode } from './errors.js';
 import type {
+  CommandOutcome,
   DeviceStatus,
   HubDeviceType,
   HubStatus,
@@ -83,6 +84,79 @@ function inventoryReason(
   return undefined;
 }
 
+function positionTargetMatches(
+  device: Extract<PrivateDevice, { kind: 'curtain3' }>,
+  inventory: Inventory,
+): boolean {
+  const control = device.positionControl;
+  if (!control) return false;
+  const row = inventory.physical.find(
+    (row) => row.deviceId === device.deviceId,
+  );
+  if (!row) return false;
+  if (control.mode === 'standalone')
+    return (
+      row.group === false &&
+      (row.master === undefined || row.master === false) &&
+      (row.curtainDevicesIds === undefined ||
+        (Array.isArray(row.curtainDevicesIds) &&
+          row.curtainDevicesIds.length === 0))
+    );
+
+  const members = control.memberDeviceIds;
+  return members.every((id) => {
+    const matches = inventory.physical.filter(
+      (candidate) => candidate.deviceId === id,
+    );
+    const [member] = matches;
+    const reportedMembers = member?.curtainDevicesIds;
+    return (
+      matches.length === 1 &&
+      !inventory.infrared.some((candidate) => candidate.deviceId === id) &&
+      member?.deviceType === 'Curtain3' &&
+      member.group === true &&
+      member.master === (id === device.deviceId) &&
+      Array.isArray(reportedMembers) &&
+      reportedMembers.length === members.length &&
+      members.every((expected) => reportedMembers.includes(expected))
+    );
+  });
+}
+
+async function runOperation<
+  T extends Pick<
+    OperationResult,
+    'device' | 'action' | 'actualState' | 'stateVerified'
+  >,
+>(
+  base: T,
+  preflight: () => Promise<string>,
+  dispatch: (id: string) => Promise<CommandOutcome>,
+): Promise<T & CommandOutcome> {
+  let deviceId: string;
+  try {
+    deviceId = await preflight();
+  } catch (error) {
+    return {
+      ...base,
+      status: 'not_attempted',
+      commandAccepted: false,
+      reason: publicErrorCode(error),
+    };
+  }
+  // The adapter owns uncertainty after invoking fetch. Do not retry or fall back.
+  try {
+    return { ...base, ...(await dispatch(deviceId)) };
+  } catch {
+    return {
+      ...base,
+      status: 'unknown',
+      commandAccepted: null,
+      reason: 'upstream_error',
+    };
+  }
+}
+
 function validateDeviceStatus(
   reading: DeviceStatus,
   deviceId: string,
@@ -115,9 +189,11 @@ export function createDeviceService(input: unknown, port: SwitchBotPort) {
     if (!device) throw new AppError('unknown_device');
     return device;
   }
-  async function validateInventory(device: PrivateDevice): Promise<void> {
-    const reason = inventoryReason(device, config, await port.listInventory());
+  async function validateInventory(device: PrivateDevice): Promise<Inventory> {
+    const inventory = await port.listInventory();
+    const reason = inventoryReason(device, config, inventory);
     if (reason) throw new AppError(reason);
+    return inventory;
   }
   return {
     async listDevices(
@@ -228,43 +304,65 @@ export function createDeviceService(input: unknown, port: SwitchBotPort) {
     async turnLightOff(
       principal: Principal,
       input: unknown,
-    ): Promise<OperationResult> {
+    ): Promise<ToolResultMap['turn_light_off']> {
       const parsed = toolInputSchemas.turn_light_off.safeParse(input);
       if (!parsed.success) throw new AppError('invalid_input');
-      const base = {
-        device: parsed.data.device,
-        action: 'turn_light_off',
-        actualState: 'unknown',
-        stateVerified: false,
-      } as const;
-      let device: PrivateDevice;
-      try {
-        authorize(principal, 'devices:control');
-        device = target(parsed.data.device);
-        if (device.kind !== 'ir-light' || !device.dedicatedOffConfirmed)
-          throw new AppError('unsupported_operation');
-        await validateInventory(device);
-      } catch (error) {
-        return {
-          ...base,
-          status: 'not_attempted',
-          commandAccepted: false,
-          reason: publicErrorCode(error),
-        };
-      }
-      // The adapter owns uncertainty after invoking fetch. Do not retry or fall back.
-      try {
-        const outcome = await port.turnLightOff(device.deviceId);
-        return { ...base, ...outcome };
-      } catch {
-        // A broken adapter may have already invoked the upstream operation.
-        return {
-          ...base,
-          status: 'unknown',
-          commandAccepted: null,
-          reason: 'upstream_error',
-        };
-      }
+      return runOperation(
+        {
+          device: parsed.data.device,
+          action: 'turn_light_off',
+          actualState: 'unknown',
+          stateVerified: false,
+        },
+        async () => {
+          authorize(principal, 'devices:control');
+          const device = target(parsed.data.device);
+          if (device.kind !== 'ir-light' || !device.dedicatedOffConfirmed)
+            throw new AppError('unsupported_operation');
+          await validateInventory(device);
+          return device.deviceId;
+        },
+        (id) => port.turnLightOff(id),
+      );
+    },
+    async setCurtainPosition(
+      principal: Principal,
+      input: unknown,
+    ): Promise<ToolResultMap['set_curtain_position']> {
+      const parsed = toolInputSchemas.set_curtain_position.safeParse(input);
+      if (!parsed.success) throw new AppError('invalid_input');
+      const { device: alias, openPercent } = parsed.data;
+      return runOperation(
+        {
+          device: alias,
+          action: 'set_curtain_position',
+          requestedOpenPercent: openPercent,
+          actualState: 'unknown',
+          stateVerified: false,
+        },
+        async () => {
+          authorize(principal, 'devices:control');
+          const device = target(alias);
+          if (device.kind !== 'curtain3' || !device.positionControl)
+            throw new AppError('unsupported_operation');
+          const inventory = await validateInventory(device);
+          if (!positionTargetMatches(device, inventory))
+            throw new AppError('unsupported_operation');
+          const control = device.positionControl;
+          const grouped = control.mode === 'group';
+          const ids = grouped ? control.memberDeviceIds : [device.deviceId];
+          await Promise.all(
+            ids.map(async (id) => {
+              const reading = await port.getCurtainStatus(id);
+              validateDeviceStatus(reading, id, 'Curtain3');
+              if (reading.calibrate !== true || reading.group !== grouped)
+                throw new AppError('unsupported_operation');
+            }),
+          );
+          return device.deviceId;
+        },
+        (id) => port.setCurtainPosition(id, openPercent),
+      );
     },
   };
 }
@@ -278,15 +376,18 @@ export async function executeTool<K extends ToolName>(
 ): Promise<ToolResultMap[K]> {
   if (!toolNameSchema.safeParse(tool).success)
     throw new AppError('invalid_input');
-  const result =
-    tool === 'list_devices'
-      ? await service.listDevices(principal, input)
-      : tool === 'get_climate'
-        ? await service.getClimate(principal, input)
-        : tool === 'get_room_light_level'
-          ? await service.getRoomLightLevel(principal, input)
-          : tool === 'get_device_status'
-            ? await service.getDeviceStatus(principal, input)
-            : await service.turnLightOff(principal, input);
-  return result as ToolResultMap[K];
+  const handlers = {
+    list_devices: service.listDevices,
+    get_climate: service.getClimate,
+    get_room_light_level: service.getRoomLightLevel,
+    get_device_status: service.getDeviceStatus,
+    turn_light_off: service.turnLightOff,
+    set_curtain_position: service.setCurtainPosition,
+  } satisfies {
+    [Name in ToolName]: (
+      principal: Principal,
+      input: unknown,
+    ) => Promise<ToolResultMap[Name]>;
+  };
+  return handlers[tool](principal, input) as Promise<ToolResultMap[K]>;
 }

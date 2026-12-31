@@ -56,7 +56,10 @@ const response = (body: unknown, statusCode = 100, status = 200) =>
     JSON.stringify({ statusCode, body, message: 'PRIVATE_MESSAGE' }),
     { status },
   );
-async function fixture(hubKind: 'hub2' | 'hub3' = 'hub3', withCurtain = false) {
+async function fixture(
+  hubKind: 'hub2' | 'hub3' = 'hub3',
+  withCurtain: boolean | 'writable' = false,
+) {
   const hubType = hubKind === 'hub2' ? 'Hub 2' : 'Hub 3';
   const directory = await mkdtemp(join(tmpdir(), 'switchbot-cli-'));
   files.push(directory);
@@ -75,6 +78,9 @@ async function fixture(hubKind: 'hub2' | 'hub3' = 'hub3', withCurtain = false) {
                 kind: 'curtain3',
                 alias: 'curtain',
                 deviceId: 'PRIVATE_CURTAIN',
+                ...(withCurtain === 'writable'
+                  ? { positionControl: { mode: 'standalone' } }
+                  : {}),
               },
             ]
           : []),
@@ -95,6 +101,8 @@ async function fixture(hubKind: 'hub2' | 'hub3' = 'hub3', withCurtain = false) {
         deviceId: 'PRIVATE_CURTAIN',
         deviceType: 'Curtain3',
         slidePosition: 0,
+        group: false,
+        calibrate: true,
         battery: 80,
       });
     if (String(url).endsWith('/status'))
@@ -113,7 +121,13 @@ async function fixture(hubKind: 'hub2' | 'hub3' = 'hub3', withCurtain = false) {
       deviceList: [
         { ...inventory.deviceList[0], deviceType: hubType },
         ...(withCurtain
-          ? [{ deviceId: 'PRIVATE_CURTAIN', deviceType: 'Curtain3' }]
+          ? [
+              {
+                deviceId: 'PRIVATE_CURTAIN',
+                deviceType: 'Curtain3',
+                group: false,
+              },
+            ]
           : []),
       ],
     });
@@ -151,6 +165,26 @@ afterEach(async () => {
     await rm(path, { recursive: true, force: true });
 });
 
+it('sets a standalone Curtain 3 through the direct CLI and reports the requested opening', async () => {
+  const { run, fetcher } = await fixture('hub3', 'writable');
+  const result = await run(
+    ['--direct', 'set_curtain_position', 'curtain', '50'],
+    false,
+  );
+  expect(result.code).toBe(0);
+  expect(result.stderr).toContain('requested 50% open');
+  expect(result.stderr).toContain('actual state unverified');
+  const posts = fetcher.mock.calls.filter(
+    ([, init]) => init?.method === 'POST',
+  );
+  expect(posts).toHaveLength(1);
+  expect(JSON.parse(String(posts[0]?.[1]?.body))).toEqual({
+    command: 'setPosition',
+    parameter: '0,ff,50',
+    commandType: 'command',
+  });
+});
+
 describe('explicit direct CLI parsing', () => {
   it('uses fixed tool names and aliases', () => {
     expect(parseArgs(['--direct', 'get_climate', 'climate', '--json'])).toEqual(
@@ -169,6 +203,11 @@ describe('explicit direct CLI parsing', () => {
     [
       [],
       ['--direct', 'raw_command', 'light'],
+      ['--direct', 'set_curtain_position', 'curtain'],
+      ['set_curtain_position', 'curtain', '101'],
+      ['set_curtain_position', 'curtain', '50.5'],
+      ['set_curtain_position', 'curtain', ''],
+      ['set_curtain_position', 'curtain', '0x32'],
       ['--direct', 'get_climate'],
       ['--direct', 'get_climate', 'two names'],
       ['--direct', 'list_devices', 'climate'],

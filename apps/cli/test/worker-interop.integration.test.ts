@@ -112,6 +112,7 @@ it.each([
       );
     let sawWorkerLog = false;
     let workerLeaked = false;
+    let curtainPostCount = 0;
     const worker = new Miniflare(
       convertV4MiniflareOptions({
         name: 'cli-worker-interop',
@@ -146,6 +147,10 @@ it.each([
                 kind: 'curtain3',
                 alias: 'curtain',
                 deviceId: 'fixture-curtain',
+                positionControl: {
+                  mode: 'group',
+                  memberDeviceIds: ['fixture-curtain', 'fixture-follower'],
+                },
               },
               { kind: hubKind, alias: 'climate', deviceId: 'fixture-hub' },
               {
@@ -215,7 +220,20 @@ it.each([
           ) {
             return switchbot({
               deviceList: [
-                { deviceId: 'fixture-curtain', deviceType: 'Curtain3' },
+                {
+                  deviceId: 'fixture-curtain',
+                  deviceType: 'Curtain3',
+                  group: true,
+                  master: true,
+                  curtainDevicesIds: ['fixture-follower', 'fixture-curtain'],
+                },
+                {
+                  deviceId: 'fixture-follower',
+                  deviceType: 'Curtain3',
+                  group: true,
+                  master: false,
+                  curtainDevicesIds: ['fixture-curtain', 'fixture-follower'],
+                },
                 {
                   deviceId: 'fixture-hub',
                   deviceType: inventoryHubType,
@@ -234,13 +252,18 @@ it.each([
           }
           if (
             url.origin === 'https://api.switch-bot.com' &&
-            url.pathname === '/v1.1/devices/fixture-curtain/status' &&
+            [
+              '/v1.1/devices/fixture-curtain/status',
+              '/v1.1/devices/fixture-follower/status',
+            ].includes(url.pathname) &&
             request.method === 'GET'
           ) {
             return switchbot({
-              deviceId: 'fixture-curtain',
+              deviceId: url.pathname.split('/')[3],
               deviceType: 'Curtain3',
               slidePosition: '25',
+              group: true,
+              calibrate: true,
               battery: 40,
             });
           }
@@ -260,6 +283,19 @@ it.each([
                 ? { onlineStatus: 'online' }
                 : { lightLevel: 20, version: 'V4.2' }),
             });
+          }
+          if (
+            url.origin === 'https://api.switch-bot.com' &&
+            url.pathname === '/v1.1/devices/fixture-curtain/commands' &&
+            request.method === 'POST'
+          ) {
+            curtainPostCount++;
+            expect(await request.json()).toEqual({
+              command: 'setPosition',
+              parameter: '0,ff,50',
+              commandType: 'command',
+            });
+            return switchbot({});
           }
           if (
             url.origin === 'https://api.switch-bot.com' &&
@@ -481,11 +517,11 @@ it.each([
       ).toBe(true);
 
       vi.stubEnv('SWITCHBOT_AI_CONFIG_DIR', join(directory, 'cli'));
-      async function cli(tool: string, device?: string) {
+      async function cli(tool: string, ...args: string[]) {
         let stdout = '';
         let stderr = '';
         const code = await runCli(
-          [tool, ...(device ? [device] : []), '--server', resource, '--json'],
+          [tool, ...args, '--server', resource, '--json'],
           {
             fetch: network,
             stdout: (text) => {
@@ -577,6 +613,22 @@ it.each([
           result: { device: 'curtain', openPercent: 75, battery: 40 },
         },
       });
+      expect(await cli('set_curtain_position', 'curtain', '50')).toEqual({
+        code: 0,
+        envelope: {
+          ok: true,
+          result: {
+            device: 'curtain',
+            action: 'set_curtain_position',
+            requestedOpenPercent: 50,
+            status: 'accepted',
+            commandAccepted: true,
+            actualState: 'unknown',
+            stateVerified: false,
+          },
+        },
+      });
+      expect(curtainPostCount).toBe(1);
       const firstInfo = (await first.store.client())!;
       const secondInfo = (await second.store.client())!;
       expect(firstInfo.client_id).not.toBe(secondInfo.client_id);
@@ -692,7 +744,7 @@ it.each([
       expect(commandCount).toBe(6);
       expect(
         protocolMethods.filter((method) => method === 'tools/call'),
-      ).toHaveLength(14);
+      ).toHaveLength(15);
       expect(googleCalls).toEqual(['token', 'jwks', 'token', 'jwks']);
       expect(unknownEgress).toEqual([]);
       expect(directNodeEgress).toEqual([]);

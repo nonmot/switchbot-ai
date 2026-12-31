@@ -43,12 +43,17 @@ chmod 600 "$HOME/.config/switchbot-ai/devices.json" "$HOME/.config/switchbot-ai/
 ```sh
 pnpm run build
 node apps/cli/dist/main.js --direct list_devices --json
+node apps/cli/dist/main.js --direct discover_devices --json
 node apps/cli/dist/main.js --direct get_climate living-hub --json
 node apps/cli/dist/main.js --direct get_room_light_level living-hub --json
 node apps/cli/dist/main.js --direct get_device_status living-curtain --json
 ```
 
+動的機器だけを使う場合、既定の `devices.json` は省略できる。 `discover_devices` で取得したPlug Mini (JP)の公開参照を `get_plug_power REF` または `set_plug_power REF on` に渡す。OFFは `off` を指定する。リモートCLIでも同じ引数を使い、接続先は `--server` または接続設定で指定する。
+
 設定場所を変える場合は `SWITCHBOT_AI_CONFIG_DIR` または `--config <devices.jsonのパス>`・`--credentials <credentials.jsonのパス>` を使う。資格情報の値や実IDを引数に渡さない。`--json` はstdoutに共有契約の1結果を出し、人向け表示はstderrに出す。
+
+IR照明は、`discover_devices` の能力欄と公開参照を確認して `set_light_power REF on` または `adjust_light_brightness REF down` を使う。直接接続とリモート接続で引数は共通。逆方向はそれぞれ `off` と `up` を指定する。
 
 実機操作は、対象の別名と専用OFFを本人が確認した後に `--direct turn_light_off living-light` を明示して行う。確認前の `dedicatedOffConfirmed:false` では実行しない。API受付を実状態の確認とみなさず、受付不明なら物理的に確認してから次の要求を判断する。[結果の契約](CONTRACTS.md)も参照。
 

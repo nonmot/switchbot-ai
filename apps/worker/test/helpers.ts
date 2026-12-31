@@ -76,6 +76,7 @@ export function backend(hubKind: 'hub2' | 'hub3' = 'hub3') {
     parentId: string;
     claims: Record<string, unknown>;
     corrupt: boolean;
+    expectedIrCommand: string;
     command: 'accepted' | 'rejected' | 'unknown' | 'disconnect' | 'timeout';
   } = {
     hubType,
@@ -83,6 +84,7 @@ export function backend(hubKind: 'hub2' | 'hub3' = 'hub3') {
     parentId: 'PRIVATE_HUB',
     claims: {},
     corrupt: false,
+    expectedIrCommand: 'turnOff',
     command: 'accepted',
   };
   const fetcher = vi.fn<typeof fetch>(async (input, init) => {
@@ -165,7 +167,7 @@ export function backend(hubKind: 'hub2' | 'hub3' = 'hub3') {
       expect(new Headers(init?.headers).get('sign')).toBeTruthy();
       expect(JSON.parse(String(init?.body))).toEqual({
         commandType: 'command',
-        command: 'turnOff',
+        command: mode.expectedIrCommand,
         parameter: 'default',
       });
       if (mode.command === 'timeout') return new Response(new ReadableStream());

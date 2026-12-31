@@ -411,7 +411,18 @@ describe('official MCP client through authenticated Worker', () => {
           'get_climate',
           'get_room_light_level',
           'get_device_status',
+          'discover_devices',
+          'get_plug_power',
+          'set_plug_power',
+          'set_light_power',
+          'adjust_light_brightness',
+          'set_tv_power',
+          'adjust_tv_volume',
+          'adjust_tv_channel',
+          'set_tv_channel',
+          'press_diy_button',
           'turn_light_off',
+          'set_curtain_position',
         ]);
         expect(
           tools.tools.find((tool) => tool.name === 'turn_light_off')
@@ -444,6 +455,73 @@ describe('official MCP client through authenticated Worker', () => {
       }
     },
   );
+  it('discovers an IR Light and dispatches typed control calls via MCP', async () => {
+    const mock = backend();
+    const tokens = await login(mock, await register());
+    const client = await mcp(tokens.access_token);
+    try {
+      const tools = (await client.listTools()).tools;
+      const discovery = await client.callTool({
+        name: 'discover_devices',
+        arguments: {},
+      });
+      const result = discovery.structuredContent as {
+        result: {
+          discoveredDevices: {
+            source: string;
+            device: string;
+            capabilities: string[];
+          }[];
+        };
+      };
+      const light = result.result.discoveredDevices.find(
+        (entry) => entry.source === 'infrared',
+      );
+      expect(light?.capabilities).toEqual([
+        'set_light_power',
+        'adjust_light_brightness',
+      ]);
+      for (const [name, command, args, requested] of [
+        [
+          'set_light_power',
+          'turnOff',
+          { power: 'off' },
+          { requestedPower: 'off' },
+        ],
+        [
+          'adjust_light_brightness',
+          'brightnessUp',
+          { direction: 'up' },
+          { requestedDirection: 'up' },
+        ],
+      ] as const) {
+        mock.mode.expectedIrCommand = command;
+        expect(
+          tools.find((tool) => tool.name === name)?.annotations,
+        ).toMatchObject({
+          readOnlyHint: false,
+          idempotentHint: false,
+        });
+        const response = await client.callTool({
+          name,
+          arguments: { device: light?.device, ...args },
+        });
+        expect(response.structuredContent).toMatchObject({
+          ok: true,
+          result: {
+            action: name,
+            status: 'accepted',
+            actualState: 'unknown',
+            stateVerified: false,
+            ...requested,
+          },
+        });
+      }
+    } finally {
+      await client.close();
+    }
+  });
+
   it('exposes Curtain3 status as read-only and lists its capability', async () => {
     await patchEnv({
       DEVICE_CONFIG: JSON.stringify({
@@ -559,6 +637,17 @@ describe('official MCP client through authenticated Worker', () => {
           'get_climate',
           'get_room_light_level',
           'get_device_status',
+          'discover_devices',
+          'get_plug_power',
+          'set_plug_power',
+          'set_light_power',
+          'adjust_light_brightness',
+          'set_tv_power',
+          'adjust_tv_volume',
+          'adjust_tv_channel',
+          'set_tv_channel',
+          'press_diy_button',
+          'set_curtain_position',
         ],
       );
       const result = await client.callTool({

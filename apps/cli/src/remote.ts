@@ -3,7 +3,11 @@ import {
   toolInputSchemas,
   toolResultSchemas,
 } from '@switchbot-ai/contracts';
-import type { PublicEnvelope, ToolName } from '@switchbot-ai/contracts';
+import type {
+  PublicEnvelope,
+  ToolInputMap,
+  ToolName,
+} from '@switchbot-ai/contracts';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { CallToolResultSchema } from '@modelcontextprotocol/sdk/types.js';
@@ -11,10 +15,25 @@ import { CliOAuth } from './oauth-client.js';
 import type { ConnectionOptions } from './oauth-client.js';
 
 export type RemoteCommand =
-  | { action: 'list' }
+  | { action: 'list' | 'discover' }
+  | {
+      action: 'setLightPower' | 'setPlugPower';
+      device: string;
+      power: 'on' | 'off';
+    }
+  | {
+      action: 'adjustLightBrightness';
+      device: string;
+      direction: 'up' | 'down';
+    }
+  | ({ action: 'setTvPower' } & ToolInputMap['set_tv_power'])
+  | ({ action: 'adjustTvVolume' } & ToolInputMap['adjust_tv_volume'])
+  | ({ action: 'adjustTvChannel' } & ToolInputMap['adjust_tv_channel'])
+  | ({ action: 'setTvChannel' } & ToolInputMap['set_tv_channel'])
+  | ({ action: 'pressDiyButton' } & ToolInputMap['press_diy_button'])
   | { action: 'setPosition'; device: string; openPercent: number }
   | {
-      action: 'status' | 'lightLevel' | 'deviceStatus' | 'off';
+      action: 'status' | 'lightLevel' | 'deviceStatus' | 'plugPower' | 'off';
       device: string;
     };
 export interface ResultValidator<T> {
@@ -27,9 +46,29 @@ export interface RemoteToolNames {
   lightLevel?: string;
   deviceStatus?: string;
   setPosition?: string;
+  discover?: string;
+  plugPower?: string;
+  setPlugPower?: string;
+  setLightPower?: string;
+  adjustLightBrightness?: string;
+  pressDiyButton?: string;
+  setTvChannel?: string;
+  adjustTvChannel?: string;
+  adjustTvVolume?: string;
+  setTvPower?: string;
 }
 const defaultToolNames = {
   list: 'list_devices',
+  discover: 'discover_devices',
+  plugPower: 'get_plug_power',
+  setPlugPower: 'set_plug_power',
+  setLightPower: 'set_light_power',
+  adjustLightBrightness: 'adjust_light_brightness',
+  setTvPower: 'set_tv_power',
+  adjustTvVolume: 'adjust_tv_volume',
+  adjustTvChannel: 'adjust_tv_channel',
+  setTvChannel: 'set_tv_channel',
+  pressDiyButton: 'press_diy_button',
   status: 'get_climate',
   lightLevel: 'get_room_light_level',
   deviceStatus: 'get_device_status',
@@ -38,13 +77,71 @@ const defaultToolNames = {
 } as const satisfies Record<RemoteCommand['action'], ToolName>;
 
 function commandArgs(command: RemoteCommand, deviceArgument = 'device') {
-  if (command.action === 'list') return {};
+  if (!('device' in command)) return {};
   return {
     [deviceArgument]: command.device,
+    ...('button' in command ? { button: command.button } : {}),
+    ...('channel' in command ? { channel: command.channel } : {}),
+    ...('power' in command ? { power: command.power } : {}),
+    ...('direction' in command ? { direction: command.direction } : {}),
     ...(command.action === 'setPosition'
       ? { openPercent: command.openPercent }
       : {}),
   };
+}
+
+function operationFields(command: RemoteCommand) {
+  switch (command.action) {
+    case 'setPosition':
+      return {
+        device: command.device,
+        action: 'set_curtain_position',
+        requestedOpenPercent: command.openPercent,
+      } as const;
+    case 'setLightPower':
+    case 'setPlugPower':
+      return {
+        device: command.device,
+        action: defaultToolNames[command.action],
+        requestedPower: command.power,
+      } as const;
+    case 'adjustLightBrightness':
+      return {
+        device: command.device,
+        action: 'adjust_light_brightness',
+        requestedDirection: command.direction,
+      } as const;
+    case 'setTvPower':
+      return {
+        device: command.device,
+        action: 'set_tv_power',
+        requestedPower: command.power,
+      } as const;
+    case 'adjustTvVolume':
+      return {
+        device: command.device,
+        action: 'adjust_tv_volume',
+        requestedDirection: command.direction,
+      } as const;
+    case 'adjustTvChannel':
+      return {
+        device: command.device,
+        action: 'adjust_tv_channel',
+        requestedDirection: command.direction,
+      } as const;
+    case 'setTvChannel':
+      return {
+        device: command.device,
+        action: 'set_tv_channel',
+        requestedChannel: command.channel,
+      } as const;
+    case 'pressDiyButton':
+      return { device: command.device, action: 'press_diy_button' } as const;
+    case 'off':
+      return { device: command.device, action: 'turn_light_off' } as const;
+    default:
+      return undefined;
+  }
 }
 
 export class RemoteToolUnavailableError extends Error {
@@ -69,7 +166,7 @@ export async function callRemoteTool<T>(
   },
 ): Promise<T> {
   const command = options.command;
-  const control = command.action === 'off' || command.action === 'setPosition';
+  const control = operationFields(command) !== undefined;
   const oauth = new CliOAuth(options);
   return oauth.authorized(async (accessToken) => {
     const client = new Client(
@@ -164,18 +261,12 @@ export async function callRemoteCommand(
       },
     });
   } catch (error) {
+    const action = operationFields(command);
     if (
-      (command.action === 'off' || command.action === 'setPosition') &&
+      action &&
       (error instanceof RemoteToolUnavailableError ||
         error instanceof RemoteCallUncertainError)
     ) {
-      const action =
-        command.action === 'setPosition'
-          ? {
-              action: 'set_curtain_position' as const,
-              requestedOpenPercent: command.openPercent,
-            }
-          : { action: 'turn_light_off' as const };
       const outcome =
         error instanceof RemoteToolUnavailableError
           ? {
@@ -191,7 +282,6 @@ export async function callRemoteCommand(
       return {
         ok: true,
         result: {
-          device: command.device,
           ...action,
           ...outcome,
           actualState: 'unknown',

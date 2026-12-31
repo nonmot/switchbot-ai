@@ -77,8 +77,12 @@ export const privateDeviceConfigSchema = z
     const remotes = config.diyRemotes ?? [];
     const diyReferences = new Set<string>();
     for (const remote of remotes) {
+      const privateCommands = new Set(
+        remote.buttons.map(({ command }) => command.trim().toLowerCase()),
+      );
       if (
         diyReferences.has(remote.device) ||
+        remote.buttons.some(({ label }) => privateCommands.has(label)) ||
         new Set(remote.buttons.map(({ label }) => label)).size !==
           remote.buttons.length
       ) {

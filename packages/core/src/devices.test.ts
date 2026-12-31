@@ -668,6 +668,20 @@ describe.each([
   });
 
   describe('strict private configuration and public contracts', () => {
+    it('keeps DIY command names distinct from public labels', () => {
+      expect(() =>
+        parsePrivateDeviceConfig({
+          devices: [],
+          diyRemotes: [
+            {
+              device: 'dev:' + 'a'.repeat(40),
+              remoteType: 'DIY Light',
+              buttons: [{ label: 'power-on', command: 'Power-On' }],
+            },
+          ],
+        }),
+      ).toThrow();
+    });
     it('defaults off confirmation to false and never publishes private IDs', async () => {
       const unconfirmed = {
         devices: [

@@ -56,9 +56,11 @@ export function formatHuman(envelope: PublicEnvelope): string {
   const request =
     result.action === 'set_curtain_position'
       ? ` (requested ${result.requestedOpenPercent}% open)`
-      : result.action === 'set_plug_power'
+      : 'requestedPower' in result
         ? ` (requested ${result.requestedPower})`
-        : '';
+        : 'requestedDirection' in result
+          ? ` (requested ${result.requestedDirection})`
+          : '';
   const prefix = `${result.device} ${result.action}${request}: `;
   if (result.status === 'accepted')
     return `${prefix}API accepted; actual state unverified.`;

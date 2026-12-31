@@ -242,7 +242,12 @@ export function createSwitchBotClient(
   async function request(
     path: string,
     command?: {
-      command: 'turnOn' | 'turnOff' | 'setPosition';
+      command:
+        | 'turnOn'
+        | 'turnOff'
+        | 'setPosition'
+        | 'brightnessUp'
+        | 'brightnessDown';
       parameter: string;
     },
     onInvoke: () => void = () => undefined,
@@ -344,7 +349,7 @@ export function createSwitchBotClient(
   }
   let referenceKey: Promise<CryptoKey> | undefined;
   const client: SwitchBotPort = {
-    async deviceReference(deviceId, curtainMembers) {
+    async deviceReference(deviceId, context) {
       const encoder = new TextEncoder();
       referenceKey ??= crypto.subtle.importKey(
         'raw',
@@ -353,16 +358,19 @@ export function createSwitchBotClient(
         false,
         ['sign'],
       );
+      const payload =
+        context && 'remoteType' in context
+          ? [
+              'switchbot-ai/infrared-reference/v1',
+              context.hubDeviceId,
+              context.remoteType,
+              deviceId,
+            ]
+          : ['switchbot-ai/device-reference/v1', deviceId, context];
       const digest = await crypto.subtle.sign(
         'HMAC',
         await referenceKey,
-        encoder.encode(
-          JSON.stringify([
-            'switchbot-ai/device-reference/v1',
-            deviceId,
-            curtainMembers,
-          ]),
-        ),
+        encoder.encode(JSON.stringify(payload)),
       );
       return (
         'dev:' +
@@ -405,6 +413,18 @@ export function createSwitchBotClient(
     getCurtainStatus(deviceId: string) {
       return readDeviceStatus(deviceId, 'Curtain3', curtainStatusSchema);
     },
+    setLightPower(deviceId, power) {
+      return sendCommand(deviceId, {
+        command: power === 'on' ? 'turnOn' : 'turnOff',
+        parameter: 'default',
+      });
+    },
+    adjustLightBrightness(deviceId, direction) {
+      return sendCommand(deviceId, {
+        command: direction === 'up' ? 'brightnessUp' : 'brightnessDown',
+        parameter: 'default',
+      });
+    },
     turnLightOff(deviceId) {
       return sendCommand(deviceId, {
         command: 'turnOff',
@@ -432,7 +452,12 @@ export function createSwitchBotClient(
   async function sendCommand(
     deviceId: string,
     command: {
-      command: 'turnOn' | 'turnOff' | 'setPosition';
+      command:
+        | 'turnOn'
+        | 'turnOff'
+        | 'setPosition'
+        | 'brightnessUp'
+        | 'brightnessDown';
       parameter: string;
     },
   ): Promise<CommandOutcome> {

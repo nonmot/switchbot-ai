@@ -67,6 +67,24 @@ async function fixture(
           },
         }),
       );
+    server.registerTool(
+      'adjust_light_brightness',
+      {
+        inputSchema: { device: z.string(), direction: z.enum(['up', 'down']) },
+      },
+      async ({ device, direction }) => ({
+        content: [],
+        structuredContent: {
+          device,
+          action: 'adjust_light_brightness',
+          requestedDirection: direction,
+          status: 'accepted',
+          commandAccepted: true,
+          actualState: 'unknown',
+          stateVerified: false,
+        },
+      }),
+    );
     const transport = new WebStandardStreamableHTTPServerTransport({
       enableJsonResponse: true,
     });
@@ -106,7 +124,10 @@ async function fixture(
     if (body?.method === 'tools/list') lists++;
     if (body?.method === 'tools/call') {
       tools++;
-      if (options.loseWrite && body.params.name === 'turn_light_off')
+      if (
+        options.loseWrite &&
+        ['turn_light_off', 'adjust_light_brightness'].includes(body.params.name)
+      )
         throw new TypeError('PRIVATE_RESPONSE_LOST');
     }
     return mcp(new Request(input, init));
@@ -162,6 +183,35 @@ async function fixture(
     revokeTokens,
   };
 }
+
+it.each([false, true])(
+  'remote IR adjustment dispatches once when response loss is %s',
+  async (loseWrite) => {
+    const f = await fixture({ loseWrite });
+    const device = 'dev:' + 'a'.repeat(40);
+    const result = await f.run([
+      'adjust_light_brightness',
+      device,
+      'down',
+      '--server',
+      resource,
+      '--json',
+    ]);
+    expect(result.envelope).toMatchObject({
+      ok: true,
+      result: {
+        device,
+        action: 'adjust_light_brightness',
+        requestedDirection: 'down',
+        status: loseWrite ? 'unknown' : 'accepted',
+        commandAccepted: loseWrite ? null : true,
+        actualState: 'unknown',
+        stateVerified: false,
+      },
+    });
+    expect(f.counts()).toEqual({ lists: 1, tools: 1 });
+  },
+);
 
 it('prints help successfully without reading credentials or making network calls', async () => {
   const f = await fixture();

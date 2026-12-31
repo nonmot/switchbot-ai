@@ -143,9 +143,11 @@ stagingとproductionはWorker・認証用SQLite Durable Object・Secrets・Googl
 | `list_devices`     | 許可済み機器の別名・種別・取得可能な状態・許可操作を返す                                   |
 | `discover_devices` | 現在の全機器について公開参照・機種・対応操作を返す                                         |
 | 状態取得ツール     | 機器に対応した値・単位・取得時刻を返す。具体名・項目は所有機器を確認して確定する           |
-| 操作ツール         | 専用OFFなど確認済みの操作だけを個別公開する。任意コマンド送信ツールは設けない              |
+| 操作ツール         | 手動確認済みの専用OFFと、機器種別に対応する型付き標準操作を個別公開する                    |
 | MCPのメタデータ    | 入出力スキーマを定義し、読み取りと書き込みを区別する。ツールのヒントは認可の代わりにしない |
 | MCPとCLIの出力     | MCPのstructuredContentとテキストは同じ結果を表し、CLIは人向け表示とJSON出力に対応する      |
+
+IR照明の動的操作では、公開参照を機器ID・親Hub ID・赤外線種別に紐づける。共通ユースケースが最新一覧から参照を再解決し、親IDが対応する物理Hub一台に一致することと操作権限を検証する。固定設定にある専用OFFの未確認フラグは、同じ機器への動的OFFにも適用する。
 
 操作結果には少なくとも`commandAccepted`、`actualState`、`stateVerified`を持たせる。赤外線操作でAPIが成功しても、原則として`commandAccepted: true`、`actualState: "unknown"`、`stateVerified: false`とする。API受付だけを根拠に「送信済み」「消灯済み」としない。
 

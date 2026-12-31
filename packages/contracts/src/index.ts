@@ -11,6 +11,7 @@ export type FoundationStatus = z.infer<typeof foundationStatusSchema>;
 export const deviceAliasSchema = z.string().regex(/^[a-z][a-z0-9_-]{0,47}$/);
 export const deviceReferenceSchema = z.string().regex(/^dev:[a-f0-9]{40}$/);
 const deviceTargetSchema = z.union([deviceAliasSchema, deviceReferenceSchema]);
+const brightnessDirectionSchema = z.enum(['up', 'down']);
 const powerSchema = z.enum(['on', 'off']);
 export const scopeSchema = z.enum(['devices:read', 'devices:control']);
 export type Scope = z.infer<typeof scopeSchema>;
@@ -19,6 +20,8 @@ const actionSchema = z.enum([
   'turn_light_off',
   'set_curtain_position',
   'set_plug_power',
+  'set_light_power',
+  'adjust_light_brightness',
 ]);
 export const toolNameSchema = z.enum([
   'list_devices',
@@ -37,6 +40,15 @@ export const toolInputSchemas = {
   get_plug_power: z.object({ device: deviceReferenceSchema }).strict(),
   set_plug_power: z
     .object({ device: deviceReferenceSchema, power: powerSchema })
+    .strict(),
+  set_light_power: z
+    .object({ device: deviceReferenceSchema, power: powerSchema })
+    .strict(),
+  adjust_light_brightness: z
+    .object({
+      device: deviceReferenceSchema,
+      direction: brightnessDirectionSchema,
+    })
     .strict(),
   get_climate: z.object({ device: deviceTargetSchema }).strict(),
   get_room_light_level: z.object({ device: deviceTargetSchema }).strict(),
@@ -152,6 +164,8 @@ export const discoveryResultSchema = z
               'set_curtain_position',
               'get_plug_power',
               'set_plug_power',
+              'set_light_power',
+              'adjust_light_brightness',
             ]),
           ),
           availability: z.enum([
@@ -229,10 +243,22 @@ const plugOperationResultSchema = operationResultFor({
   action: z.literal('set_plug_power'),
   requestedPower: powerSchema,
 });
+const lightPowerOperationResultSchema = operationResultFor({
+  device: deviceReferenceSchema,
+  action: z.literal('set_light_power'),
+  requestedPower: powerSchema,
+});
+const lightBrightnessOperationResultSchema = operationResultFor({
+  device: deviceReferenceSchema,
+  action: z.literal('adjust_light_brightness'),
+  requestedDirection: brightnessDirectionSchema,
+});
 export const operationResultSchema = z.union([
   lightOperationResultSchema,
   curtainOperationResultSchema,
   plugOperationResultSchema,
+  lightPowerOperationResultSchema,
+  lightBrightnessOperationResultSchema,
 ]);
 export type OperationResult = z.infer<typeof operationResultSchema>;
 export const toolResultSchemas = {
@@ -240,6 +266,8 @@ export const toolResultSchemas = {
   discover_devices: discoveryResultSchema,
   get_plug_power: plugPowerResultSchema,
   set_plug_power: plugOperationResultSchema,
+  set_light_power: lightPowerOperationResultSchema,
+  adjust_light_brightness: lightBrightnessOperationResultSchema,
   get_climate: climateResultSchema,
   get_room_light_level: roomLightLevelResultSchema,
   get_device_status: deviceStatusResultSchema,

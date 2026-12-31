@@ -63,6 +63,16 @@ function toRemoteCommand(tool: ToolName, input: unknown): RemoteCommand {
       return { action: 'setPosition', ...toolInputSchemas[tool].parse(input) };
     case 'set_plug_power':
       return { action: 'setPlugPower', ...toolInputSchemas[tool].parse(input) };
+    case 'set_light_power':
+      return {
+        action: 'setLightPower',
+        ...toolInputSchemas[tool].parse(input),
+      };
+    case 'adjust_light_brightness':
+      return {
+        action: 'adjustLightBrightness',
+        ...toolInputSchemas[tool].parse(input),
+      };
     case 'get_plug_power':
       return { action: 'plugPower', ...toolInputSchemas[tool].parse(input) };
     case 'get_climate':

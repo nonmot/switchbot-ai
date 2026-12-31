@@ -125,6 +125,30 @@ function discoveredPositionControl(
     : undefined;
 }
 
+const infraredHubTypes = new Set([
+  'Hub',
+  'Hub Plus',
+  'Hub Mini',
+  'Hub 2',
+  'Hub 3',
+]);
+
+function hasInfraredParent(
+  row: Inventory['infrared'][number],
+  inventory: Inventory,
+): boolean {
+  const parents = inventory.physical.filter(
+    (parent) => parent.deviceId === row.hubDeviceId,
+  );
+  const [parent] = parents;
+  return (
+    parents.length === 1 &&
+    parent !== undefined &&
+    infraredHubTypes.has(parent.deviceType) &&
+    !inventory.infrared.some((entry) => entry.deviceId === row.hubDeviceId)
+  );
+}
+
 function capabilitiesFor(
   row: PhysicalDevice,
   positionControl: PositionControl | undefined,
@@ -312,7 +336,10 @@ export function createDeviceService(input: unknown, port: SwitchBotPort) {
                 ? [row.deviceId]
                 : undefined;
           const reference = deviceReferenceSchema.parse(
-            await port.deviceReference(row.deviceId, members),
+            await port.deviceReference(
+              row.deviceId,
+              source === 'infrared' ? row : members,
+            ),
           );
           return { ...entry, reference, positionControl };
         }),
@@ -343,6 +370,11 @@ export function createDeviceService(input: unknown, port: SwitchBotPort) {
     );
     if (!match) throw new AppError('unknown_device');
     if (match.collision) throw new AppError('duplicate_device');
+    return { inventory, match };
+  }
+
+  async function resolveDiscoveredPhysical(reference: string) {
+    const { inventory, match } = await resolveDiscovered(reference);
     if (match.source !== 'physical')
       throw new AppError('unsupported_operation');
     return {
@@ -359,7 +391,7 @@ export function createDeviceService(input: unknown, port: SwitchBotPort) {
   ) {
     if (deviceReferenceSchema.safeParse(alias).success) {
       const { row, inventory, positionControl } =
-        await resolveDiscovered(alias);
+        await resolveDiscoveredPhysical(alias);
       return {
         deviceId: row.deviceId,
         deviceType: row.deviceType,
@@ -383,8 +415,32 @@ export function createDeviceService(input: unknown, port: SwitchBotPort) {
     };
   }
 
+  async function lightTarget(
+    principal: Principal,
+    reference: string,
+    power?: 'on' | 'off',
+  ): Promise<string> {
+    authorize(principal, 'devices:control');
+    const { inventory, match } = await resolveDiscovered(reference);
+    if (match.source !== 'infrared' || match.row.remoteType !== 'Light')
+      throw new AppError('unsupported_operation');
+    if (!hasInfraredParent(match.row, inventory))
+      throw new AppError('parent_mismatch');
+    if (
+      power === 'off' &&
+      config.devices.some(
+        (device) =>
+          device.kind === 'ir-light' &&
+          device.deviceId === match.row.deviceId &&
+          !device.dedicatedOffConfirmed,
+      )
+    )
+      throw new AppError('unsupported_operation');
+    return match.row.deviceId;
+  }
+
   async function plugTarget(reference: string): Promise<string> {
-    const { row } = await resolveDiscovered(reference);
+    const { row } = await resolveDiscoveredPhysical(reference);
     if (row.deviceType !== 'Plug Mini (JP)')
       throw new AppError('unsupported_operation');
     return row.deviceId;
@@ -443,10 +499,15 @@ export function createDeviceService(input: unknown, port: SwitchBotPort) {
           ({ row, source, model, reference, collision, positionControl }) => {
             const name =
               row.deviceName === undefined ? undefined : redact(row.deviceName);
-            const capabilities =
-              source === 'physical' && !collision
-                ? capabilitiesFor(row, positionControl)
-                : [];
+            const capabilities: DiscoveryResult['discoveredDevices'][number]['capabilities'] =
+              collision
+                ? []
+                : source === 'physical'
+                  ? capabilitiesFor(row, positionControl)
+                  : row.remoteType === 'Light' &&
+                      hasInfraredParent(row, inventory)
+                    ? ['set_light_power', 'adjust_light_brightness']
+                    : [];
             return {
               device: collision ? null : reference,
               source,
@@ -572,6 +633,44 @@ export function createDeviceService(input: unknown, port: SwitchBotPort) {
       if (!result.success) throw new AppError('invalid_response');
       return result.data;
     },
+    async setLightPower(
+      principal: Principal,
+      input: unknown,
+    ): Promise<ToolResultMap['set_light_power']> {
+      const parsed = toolInputSchemas.set_light_power.safeParse(input);
+      if (!parsed.success) throw new AppError('invalid_input');
+      const { device, power } = parsed.data;
+      return runOperation(
+        {
+          device,
+          action: 'set_light_power',
+          requestedPower: power,
+          actualState: 'unknown',
+          stateVerified: false,
+        },
+        () => lightTarget(principal, device, power),
+        (id) => port.setLightPower(id, power),
+      );
+    },
+    async adjustLightBrightness(
+      principal: Principal,
+      input: unknown,
+    ): Promise<ToolResultMap['adjust_light_brightness']> {
+      const parsed = toolInputSchemas.adjust_light_brightness.safeParse(input);
+      if (!parsed.success) throw new AppError('invalid_input');
+      const { device, direction } = parsed.data;
+      return runOperation(
+        {
+          device,
+          action: 'adjust_light_brightness',
+          requestedDirection: direction,
+          actualState: 'unknown',
+          stateVerified: false,
+        },
+        () => lightTarget(principal, device),
+        (id) => port.adjustLightBrightness(id, direction),
+      );
+    },
     async turnLightOff(
       principal: Principal,
       input: unknown,
@@ -656,6 +755,8 @@ export async function executeTool<K extends ToolName>(
     get_climate: service.getClimate,
     get_room_light_level: service.getRoomLightLevel,
     get_device_status: service.getDeviceStatus,
+    set_light_power: service.setLightPower,
+    adjust_light_brightness: service.adjustLightBrightness,
     turn_light_off: service.turnLightOff,
     set_curtain_position: service.setCurtainPosition,
   } satisfies {

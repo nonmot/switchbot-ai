@@ -12,7 +12,16 @@ import type { ConnectionOptions } from './oauth-client.js';
 
 export type RemoteCommand =
   | { action: 'list' | 'discover' }
-  | { action: 'setPlugPower'; device: string; power: 'on' | 'off' }
+  | {
+      action: 'setLightPower' | 'setPlugPower';
+      device: string;
+      power: 'on' | 'off';
+    }
+  | {
+      action: 'adjustLightBrightness';
+      device: string;
+      direction: 'up' | 'down';
+    }
   | { action: 'setPosition'; device: string; openPercent: number }
   | {
       action: 'status' | 'lightLevel' | 'deviceStatus' | 'plugPower' | 'off';
@@ -31,12 +40,16 @@ export interface RemoteToolNames {
   discover?: string;
   plugPower?: string;
   setPlugPower?: string;
+  setLightPower?: string;
+  adjustLightBrightness?: string;
 }
 const defaultToolNames = {
   list: 'list_devices',
   discover: 'discover_devices',
   plugPower: 'get_plug_power',
   setPlugPower: 'set_plug_power',
+  setLightPower: 'set_light_power',
+  adjustLightBrightness: 'adjust_light_brightness',
   status: 'get_climate',
   lightLevel: 'get_room_light_level',
   deviceStatus: 'get_device_status',
@@ -48,7 +61,8 @@ function commandArgs(command: RemoteCommand, deviceArgument = 'device') {
   if (!('device' in command)) return {};
   return {
     [deviceArgument]: command.device,
-    ...(command.action === 'setPlugPower' ? { power: command.power } : {}),
+    ...('power' in command ? { power: command.power } : {}),
+    ...('direction' in command ? { direction: command.direction } : {}),
     ...(command.action === 'setPosition'
       ? { openPercent: command.openPercent }
       : {}),
@@ -63,11 +77,18 @@ function operationFields(command: RemoteCommand) {
         action: 'set_curtain_position',
         requestedOpenPercent: command.openPercent,
       } as const;
+    case 'setLightPower':
     case 'setPlugPower':
       return {
         device: command.device,
-        action: 'set_plug_power',
+        action: defaultToolNames[command.action],
         requestedPower: command.power,
+      } as const;
+    case 'adjustLightBrightness':
+      return {
+        device: command.device,
+        action: 'adjust_light_brightness',
+        requestedDirection: command.direction,
       } as const;
     case 'off':
       return { device: command.device, action: 'turn_light_off' } as const;

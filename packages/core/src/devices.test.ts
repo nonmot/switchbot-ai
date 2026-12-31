@@ -76,6 +76,13 @@ describe.each([
           commandAccepted: true,
         }),
       ),
+      setLightPower: vi.fn<SwitchBotPort['setLightPower']>(async () => ({
+        status: 'accepted',
+        commandAccepted: true,
+      })),
+      adjustLightBrightness: vi.fn<SwitchBotPort['adjustLightBrightness']>(
+        async () => ({ status: 'accepted', commandAccepted: true }),
+      ),
       turnLightOff: vi.fn<SwitchBotPort['turnLightOff']>(async () => ({
         status: 'accepted',
         commandAccepted: true,
@@ -83,6 +90,113 @@ describe.each([
     };
     return { service: createDeviceService(configuration, port), port };
   }
+  it('discovers a standard Light and rechecks its type and unique physical hub before every write', async () => {
+    const { service, port } = setup({ devices: [] });
+    const device = 'dev:' + 'a'.repeat(40);
+    port.deviceReference.mockImplementation(async (id) =>
+      id === 'PRIVATE_IR' ? device : 'dev:' + 'b'.repeat(40),
+    );
+    expect(
+      (await service.discoverDevices(owner)).discoveredDevices[1],
+    ).toMatchObject({
+      device,
+      capabilities: ['set_light_power', 'adjust_light_brightness'],
+      availability: 'supported',
+    });
+    expect(
+      await service.setLightPower(
+        { ...owner, scopes: ['devices:read'] },
+        { device, power: 'off' },
+      ),
+    ).toMatchObject({
+      status: 'not_attempted',
+      reason: 'access_denied',
+    });
+    expect(port.listInventory).toHaveBeenCalledOnce();
+    const missing = inventory();
+    missing.physical = [];
+    const duplicate = inventory();
+    duplicate.physical.push(duplicate.physical[0]!);
+    const wrong = inventory();
+    wrong.physical[0]!.deviceType = 'Bot';
+    const infraredParent = inventory();
+    infraredParent.infrared.push({
+      deviceId: 'PRIVATE_HUB',
+      remoteType: 'TV',
+      hubDeviceId: 'OTHER_HUB',
+    });
+    for (const current of [missing, duplicate, wrong, infraredParent]) {
+      port.listInventory
+        .mockResolvedValueOnce(current)
+        .mockResolvedValueOnce(current);
+      expect(
+        (await service.discoverDevices(owner)).discoveredDevices.find(
+          (entry) => entry.device === device,
+        ),
+      ).toMatchObject({
+        availability: 'unsupported',
+        capabilities: [],
+      });
+      expect(
+        await service.adjustLightBrightness(owner, { device, direction: 'up' }),
+      ).toMatchObject({
+        status: 'not_attempted',
+        reason: 'parent_mismatch',
+      });
+    }
+    for (const remoteType of ['TV', 'DIY Light', 'Others']) {
+      const current = inventory();
+      current.infrared[0]!.remoteType = remoteType;
+      port.listInventory.mockResolvedValueOnce(current);
+      expect(
+        await service.setLightPower(owner, { device, power: 'on' }),
+      ).toMatchObject({
+        status: 'not_attempted',
+        reason: 'unsupported_operation',
+      });
+    }
+    expect(port.adjustLightBrightness).not.toHaveBeenCalled();
+    expect(port.setLightPower).not.toHaveBeenCalled();
+    expect(
+      await service.setLightPower(owner, { device, power: 'on' }),
+    ).toMatchObject({
+      status: 'accepted',
+      requestedPower: 'on',
+      actualState: 'unknown',
+      stateVerified: false,
+    });
+    expect(port.setLightPower).toHaveBeenCalledExactlyOnceWith(
+      'PRIVATE_IR',
+      'on',
+    );
+  });
+
+  it('preserves the manual dedicated OFF restriction for the same discovered Light', async () => {
+    const { service, port } = setup({
+      devices: [
+        config.devices[0],
+        { ...config.devices[1], dedicatedOffConfirmed: false },
+      ],
+    });
+    const device = 'dev:' + 'a'.repeat(40);
+    port.deviceReference.mockImplementation(async (id) =>
+      id === 'PRIVATE_IR' ? device : 'dev:' + 'b'.repeat(40),
+    );
+    expect(
+      await service.setLightPower(owner, { device, power: 'off' }),
+    ).toMatchObject({
+      status: 'not_attempted',
+      reason: 'unsupported_operation',
+    });
+    expect(port.setLightPower).not.toHaveBeenCalled();
+    expect(
+      await service.setLightPower(owner, { device, power: 'on' }),
+    ).toMatchObject({ status: 'accepted' });
+    expect(
+      await service.adjustLightBrightness(owner, { device, direction: 'down' }),
+    ).toMatchObject({ status: 'accepted' });
+  });
+
   function noCalls(port: ReturnType<typeof setup>['port']) {
     expect(port.listInventory).not.toHaveBeenCalled();
     expect(port.getHubClimate).not.toHaveBeenCalled();

@@ -62,3 +62,16 @@ CLIのJSONと人向け表示、MCPのstructuredContentとテキストは同じ�
 - 単体または全グループメンバーの最新状態でID・機種・所属と `calibrate: true` を確認する。明示的なオフラインを拒否する。公式の Curtain 3 状態に `onlineStatus` は定義されておらず、省略を許容する。操作許可や構成、校正を確認できない場合は送信前に停止する。
 
 [公式 Curtain 3 仕様](https://github.com/OpenWonderLabs/SwitchBotAPI/blob/main/devices/curtains-blinds/curtain-3.md)に従い、`setPosition` のパラメーターを `0,ff,<100 - openPercent>` に変換する。開度50のコマンドは `0,ff,50`。操作結果には `action: "set_curtain_position"` と `requestedOpenPercent` を返す。受付成功は HTTP 2xx、API `statusCode: 100`、空の `body: {}` で判定する。実機の応答形式は未検証で、認識できない応答は受付不明として扱う。操作結果の `actualState` は常に `"unknown"`、`stateVerified` は常に `false`。送信後の受付不明は自動再送しない。
+
+### 発見した赤外線照明の電源と明るさ
+
+| ツール                    | 入力                              | 受付結果の要求値     |
+| ------------------------- | --------------------------------- | -------------------- |
+| `set_light_power`         | `{ device, power: on\|off }`      | `requestedPower`     |
+| `adjust_light_brightness` | `{ device, direction: up\|down }` | `requestedDirection` |
+
+`device` には `discover_devices` が返す公開参照を使う。対象は `remoteType: Light` の赤外線項目で、親IDが物理一覧の Hub、Hub Plus、Hub Mini、Hub 2、Hub 3 のいずれか一台に対応するもの。親IDの重複も拒否する。発見時はこの条件を満たす照明に両ツールの能力を表示する。操作時は `devices:control` を要求し、最新一覧から参照と親Hubを再確認する。IR公開参照は機器ID・親Hub ID・赤外線種別を含むHMACから作る。親Hubを変更した場合や種別を変更した場合、旧参照では操作できない。
+
+電源は `turnOn` または `turnOff`、明るさは一段階の `brightnessUp` または `brightnessDown` を送る。いずれも `commandType: command` と `parameter: default` を使う。受付判定は専用OFFと共通で、自動再送は行わない。受付結果は常に `actualState: unknown` と `stateVerified: false` を返す。同じ機器の固定設定に `dedicatedOffConfirmed: false` が適用されている場合は、公開参照からのOFFも送信前に拒否する。この場合もONは利用できるため、発見結果には電源ツールが表示される。固定設定のない通常Lightは標準のOFFを使える。固定別名による専用OFFは引き続き `turn_light_off` と手動確認設定を使う。
+
+[SwitchBot APIの赤外線標準操作](https://github.com/OpenWonderLabs/SwitchBotAPI/blob/main/devices/others/virtual-infrared-remote-devices.md#control-commands)

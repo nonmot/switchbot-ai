@@ -104,6 +104,10 @@ export function createMcpHandler() {
           'Set a Plug Mini (JP) to on or off. API acceptance leaves actual state unverified.',
         set_curtain_position:
           'Request a Curtain 3 opening percentage (0 closed, 100 open). API acceptance leaves actual state unverified.',
+        set_light_power:
+          'Request power on or off for a discovered infrared light. Actual state remains unverified.',
+        adjust_light_brightness:
+          'Request one brightness step for a discovered infrared light. Actual state remains unverified.',
         turn_light_off:
           'Request dedicated OFF for a confirmed infrared light. Actual state remains unverified.',
       } satisfies Record<ToolName, string>;
@@ -115,6 +119,8 @@ export function createMcpHandler() {
         'discover_devices',
         'get_plug_power',
         'set_plug_power',
+        'set_light_power',
+        'adjust_light_brightness',
       ];
       if (
         config.devices.some(
@@ -128,7 +134,9 @@ export function createMcpHandler() {
         const control =
           tool === 'turn_light_off' ||
           tool === 'set_curtain_position' ||
-          tool === 'set_plug_power';
+          tool === 'set_plug_power' ||
+          tool === 'set_light_power' ||
+          tool === 'adjust_light_brightness';
         server.registerTool(
           tool,
           {

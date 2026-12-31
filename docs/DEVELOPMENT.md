@@ -53,6 +53,8 @@ node apps/cli/dist/main.js --direct get_device_status living-curtain --json
 
 設定場所を変える場合は `SWITCHBOT_AI_CONFIG_DIR` または `--config <devices.jsonのパス>`・`--credentials <credentials.jsonのパス>` を使う。資格情報の値や実IDを引数に渡さない。`--json` はstdoutに共有契約の1結果を出し、人向け表示はstderrに出す。
 
+IR照明は、`discover_devices` の能力欄と公開参照を確認して `set_light_power REF on` または `adjust_light_brightness REF down` を使う。直接接続とリモート接続で引数は共通。逆方向はそれぞれ `off` と `up` を指定する。
+
 実機操作は、対象の別名と専用OFFを本人が確認した後に `--direct turn_light_off living-light` を明示して行う。確認前の `dedicatedOffConfirmed:false` では実行しない。API受付を実状態の確認とみなさず、受付不明なら物理的に確認してから次の要求を判断する。[結果の契約](CONTRACTS.md)も参照。
 
 終了コードは、0が正常読取またはAPI受付、2が引数／設定不良、3が認可／許可対象／能力の拒否、4が上流の読取失敗・明確な拒否等、5が操作の受付不明。直接モードは必ず `--direct` で選び、リモート障害時の代替経路にはしない。

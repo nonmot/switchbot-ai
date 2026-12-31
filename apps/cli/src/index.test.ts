@@ -165,6 +165,60 @@ afterEach(async () => {
     await rm(path, { recursive: true, force: true });
 });
 
+it('discovers and controls a Plug Mini through direct CLI without a device config', async () => {
+  const { directory, configPath, fetcher } = await fixture();
+  await rm(configPath);
+  vi.stubEnv('SWITCHBOT_AI_CONFIG_DIR', directory);
+  fetcher.mockImplementation(async (url) => {
+    if (String(url).endsWith('/commands')) return response({});
+    if (String(url).endsWith('/status'))
+      return response({
+        deviceId: 'PRIVATE_PLUG',
+        deviceType: 'Plug Mini (JP)',
+        power: 'off',
+      });
+    return response({
+      deviceList: [{ deviceId: 'PRIVATE_PLUG', deviceType: 'Plug Mini (JP)' }],
+      infraredRemoteList: [],
+    });
+  });
+  async function direct(...args: string[]) {
+    let stdout = '';
+    const code = await runCli(['--direct', ...args, '--json'], {
+      stdout: (text) => {
+        stdout += text;
+      },
+      clientOptions: { fetch: fetcher },
+    });
+    expect(code).toBe(0);
+    expect(stdout).not.toContain('PRIVATE_PLUG');
+    return publicEnvelopeSchema.parse(JSON.parse(stdout));
+  }
+  const discovery = await direct('discover_devices');
+  const ref =
+    discovery.ok && 'discoveredDevices' in discovery.result
+      ? discovery.result.discoveredDevices[0]?.device
+      : undefined;
+  expect(ref).toMatch(/^dev:/);
+  expect(await direct('get_plug_power', ref ?? '')).toMatchObject({
+    ok: true,
+    result: { power: 'off' },
+  });
+  expect(await direct('set_plug_power', ref ?? '', 'on')).toMatchObject({
+    ok: true,
+    result: { status: 'accepted', requestedPower: 'on', stateVerified: false },
+  });
+  const posts = fetcher.mock.calls.filter(
+    ([, init]) => init?.method === 'POST',
+  );
+  expect(posts).toHaveLength(1);
+  expect(JSON.parse(String(posts[0]?.[1]?.body))).toEqual({
+    commandType: 'command',
+    command: 'turnOn',
+    parameter: 'default',
+  });
+});
+
 it('sets a standalone Curtain 3 through the direct CLI and reports the requested opening', async () => {
   const { run, fetcher } = await fixture('hub3', 'writable');
   const result = await run(

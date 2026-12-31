@@ -5,6 +5,7 @@ import {
   publicEnvelopeSchema,
   toolInputSchemas,
   type PublicEnvelope,
+  type ToolName,
 } from '@switchbot-ai/contracts';
 import {
   AppError,
@@ -17,7 +18,11 @@ import {
   type SwitchBotClientOptions,
 } from '@switchbot-ai/switchbot';
 import { CLI_HELP, parseArgs } from './args.js';
-import { readPrivateJson, readPublicJson } from './private-config.js';
+import {
+  readDefaultDeviceConfig,
+  readPrivateJson,
+  readPublicJson,
+} from './private-config.js';
 import { exitCodeFor, formatHuman } from './output.js';
 import {
   canonicalResource,
@@ -27,7 +32,7 @@ import {
   RemoteRevocationUnconfirmedError,
 } from './oauth-client.js';
 import { privateDirectory } from './token-store.js';
-import { callRemoteCommand } from './remote.js';
+import { callRemoteCommand, type RemoteCommand } from './remote.js';
 import { bootstrapOwner } from './bootstrap-owner.js';
 
 export * from './args.js';
@@ -47,6 +52,28 @@ function object(value: unknown): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value))
     throw new AppError('configuration_error');
   return value as Record<string, unknown>;
+}
+function toRemoteCommand(tool: ToolName, input: unknown): RemoteCommand {
+  switch (tool) {
+    case 'discover_devices':
+      return { action: 'discover' };
+    case 'list_devices':
+      return { action: 'list' };
+    case 'set_curtain_position':
+      return { action: 'setPosition', ...toolInputSchemas[tool].parse(input) };
+    case 'set_plug_power':
+      return { action: 'setPlugPower', ...toolInputSchemas[tool].parse(input) };
+    case 'get_plug_power':
+      return { action: 'plugPower', ...toolInputSchemas[tool].parse(input) };
+    case 'get_climate':
+      return { action: 'status', ...toolInputSchemas[tool].parse(input) };
+    case 'get_room_light_level':
+      return { action: 'lightLevel', ...toolInputSchemas[tool].parse(input) };
+    case 'get_device_status':
+      return { action: 'deviceStatus', ...toolInputSchemas[tool].parse(input) };
+    case 'turn_light_off':
+      return { action: 'off', ...toolInputSchemas[tool].parse(input) };
+  }
 }
 export async function runCli(
   args: readonly string[],
@@ -97,9 +124,9 @@ export async function runCli(
       process.env.SWITCHBOT_AI_CONFIG_DIR ??
       join(homedir(), '.config', 'switchbot-ai');
     if (parsed.mode === 'direct') {
-      const config = await readPrivateJson(
-        parsed.configPath ?? join(directory, 'devices.json'),
-      );
+      const config = parsed.configPath
+        ? await readPrivateJson(parsed.configPath)
+        : await readDefaultDeviceConfig(join(directory, 'devices.json'));
       const credentials = await readPrivateJson(
         parsed.credentialsPath ?? join(directory, 'credentials.json'),
       );
@@ -164,25 +191,7 @@ export async function runCli(
         return 0;
       }
       if (parsed.mode !== 'remote') throw new AppError('invalid_input');
-      const command =
-        parsed.tool === 'list_devices'
-          ? { action: 'list' as const }
-          : parsed.tool === 'set_curtain_position'
-            ? {
-                action: 'setPosition' as const,
-                ...toolInputSchemas.set_curtain_position.parse(parsed.input),
-              }
-            : {
-                action:
-                  parsed.tool === 'get_climate'
-                    ? ('status' as const)
-                    : parsed.tool === 'get_room_light_level'
-                      ? ('lightLevel' as const)
-                      : parsed.tool === 'get_device_status'
-                        ? ('deviceStatus' as const)
-                        : ('off' as const),
-                device: (parsed.input as { device: string }).device,
-              };
+      const command = toRemoteCommand(parsed.tool, parsed.input);
       envelope = publicEnvelopeSchema.parse(
         await callRemoteCommand({ ...remoteOptions, command }),
       );

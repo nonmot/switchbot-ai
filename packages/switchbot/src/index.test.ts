@@ -134,13 +134,14 @@ describe.each(['Hub 2', 'Hub 3'] as const)(
     const reading = { ...climate, deviceType: hubType };
     if (hubType === 'Hub 2')
       delete (reading as { onlineStatus?: string }).onlineStatus;
-    it('strips upstream names, command IDs and unknown fields', async () => {
+    it('retains inventory names for discovery and strips unrelated upstream fields', async () => {
       const { client } = clientReturning(() =>
         response(100, inventoryBody, 200, { secret: 'SECRET' }),
       );
-      expect(JSON.stringify(await client.listInventory())).not.toMatch(
-        /SECRET|deviceName/,
-      );
+      const inventory = await client.listInventory();
+      expect(inventory.physical[0]?.deviceName).toBe('SECRET_NAME');
+      expect(inventory.infrared[0]?.deviceName).toBe('SECRET_NAME');
+      expect(inventory).not.toHaveProperty('secret');
       const status = clientReturning(() =>
         response(100, {
           ...reading,

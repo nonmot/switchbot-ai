@@ -12,6 +12,7 @@ import {
   type DeviceStatus,
   type HubStatus,
   type Inventory,
+  type PlugPowerReading,
   type SwitchBotPort,
 } from '@switchbot-ai/core';
 
@@ -57,7 +58,9 @@ const inventorySchema = z.object({
   deviceList: z.array(
     z.object({
       deviceId: z.string().min(1),
+      deviceName: z.string().optional(),
       deviceType: z.string().min(1),
+      hubDeviceId: z.string().optional(),
       group: z.unknown().optional(),
       master: z.unknown().optional(),
       curtainDevicesIds: z.unknown().optional(),
@@ -66,6 +69,7 @@ const inventorySchema = z.object({
   infraredRemoteList: z.array(
     z.object({
       deviceId: z.string().min(1),
+      deviceName: z.string().optional(),
       remoteType: z.string().min(1),
       hubDeviceId: z.string().min(1),
     }),
@@ -92,6 +96,14 @@ const curtainStatusSchema = deviceStatusSchema.extend({
   battery: deviceStatusResultSchema.shape.battery,
   calibrate: z.unknown().optional(),
   group: z.unknown().optional(),
+});
+const plugStatusSchema = deviceStatusSchema.extend({
+  deviceType: z.literal('Plug Mini (JP)'),
+  power: z
+    .enum(['on', 'off', 'ON', 'OFF'])
+    .transform((power): PlugPowerReading['power'] =>
+      power === 'on' || power === 'ON' ? 'on' : 'off',
+    ),
 });
 const climateStatusSchema = hubStatusSchema.extend({
   temperature: z.number().finite(),
@@ -229,7 +241,10 @@ export function createSwitchBotClient(
 
   async function request(
     path: string,
-    command?: { command: 'turnOff' | 'setPosition'; parameter: string },
+    command?: {
+      command: 'turnOn' | 'turnOff' | 'setPosition';
+      parameter: string;
+    },
     onInvoke: () => void = () => undefined,
   ): Promise<{ status: number; data: unknown }> {
     const controller = new AbortController();
@@ -327,7 +342,44 @@ export function createSwitchBotClient(
       throw new AppError('configuration_error');
     return readDeviceStatus(deviceId, expectedDeviceType, schema);
   }
+  let referenceKey: Promise<CryptoKey> | undefined;
   const client: SwitchBotPort = {
+    async deviceReference(deviceId, curtainMembers) {
+      const encoder = new TextEncoder();
+      referenceKey ??= crypto.subtle.importKey(
+        'raw',
+        encoder.encode(credentials.secret),
+        { name: 'HMAC', hash: 'SHA-256' },
+        false,
+        ['sign'],
+      );
+      const digest = await crypto.subtle.sign(
+        'HMAC',
+        await referenceKey,
+        encoder.encode(
+          JSON.stringify([
+            'switchbot-ai/device-reference/v1',
+            deviceId,
+            curtainMembers,
+          ]),
+        ),
+      );
+      return (
+        'dev:' +
+        Array.from(new Uint8Array(digest, 0, 20), (byte) =>
+          byte.toString(16).padStart(2, '0'),
+        ).join('')
+      );
+    },
+    getPlugPower(deviceId) {
+      return readDeviceStatus(deviceId, 'Plug Mini (JP)', plugStatusSchema);
+    },
+    setPlugPower(deviceId, power) {
+      return sendCommand(deviceId, {
+        command: power === 'on' ? 'turnOn' : 'turnOff',
+        parameter: 'default',
+      });
+    },
     async listInventory(): Promise<Inventory> {
       const result = inventorySchema.safeParse(await read('/devices'));
       if (!result.success) throw new AppError('invalid_response');
@@ -379,7 +431,10 @@ export function createSwitchBotClient(
 
   async function sendCommand(
     deviceId: string,
-    command: { command: 'turnOff' | 'setPosition'; parameter: string },
+    command: {
+      command: 'turnOn' | 'turnOff' | 'setPosition';
+      parameter: string;
+    },
   ): Promise<CommandOutcome> {
     if (!privateDeviceIdSchema.safeParse(deviceId).success)
       return {

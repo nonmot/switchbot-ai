@@ -67,7 +67,7 @@ export function createMcpHandler() {
       if (request.method !== 'POST')
         return new Response(null, { status: 405, headers: { Allow: 'POST' } });
       const config = parsePrivateDeviceConfig(
-        JSON.parse(env.DEVICE_CONFIG ?? '{}'),
+        JSON.parse(env.DEVICE_CONFIG ?? '{"devices":[]}'),
       );
       const service = createDeviceService(
         config,
@@ -87,11 +87,34 @@ export function createMcpHandler() {
         { name: 'switchbot-ai', version: '0.0.0' },
         { jsonSchemaValidator: new CfWorkerJsonSchemaValidator() },
       );
+      const descriptions = {
+        list_devices:
+          'List configured device aliases and inventory capabilities.',
+        discover_devices:
+          'List current physical and infrared devices with public references and supported tools.',
+        get_climate:
+          'Read climate from a Hub 2 or Hub 3 by alias or discovered reference.',
+        get_room_light_level:
+          'Read the Hub 2 ambient light level (1–20) by alias or discovered reference.',
+        get_device_status:
+          'Read Curtain 3 opening percentage and battery level by alias or discovered reference.',
+        get_plug_power:
+          'Read the API-reported power state of a Plug Mini (JP) by discovered reference.',
+        set_plug_power:
+          'Set a Plug Mini (JP) to on or off. API acceptance leaves actual state unverified.',
+        set_curtain_position:
+          'Request a Curtain 3 opening percentage (0 closed, 100 open). API acceptance leaves actual state unverified.',
+        turn_light_off:
+          'Request dedicated OFF for a confirmed infrared light. Actual state remains unverified.',
+      } satisfies Record<ToolName, string>;
       const tools: ToolName[] = [
         'list_devices',
         'get_climate',
         'get_room_light_level',
         'get_device_status',
+        'discover_devices',
+        'get_plug_power',
+        'set_plug_power',
       ];
       if (
         config.devices.some(
@@ -100,30 +123,16 @@ export function createMcpHandler() {
         )
       )
         tools.push('turn_light_off');
-      if (
-        config.devices.some(
-          (device) => device.kind === 'curtain3' && device.positionControl,
-        )
-      )
-        tools.push('set_curtain_position');
+      tools.push('set_curtain_position');
       for (const tool of tools) {
         const control =
-          tool === 'turn_light_off' || tool === 'set_curtain_position';
+          tool === 'turn_light_off' ||
+          tool === 'set_curtain_position' ||
+          tool === 'set_plug_power';
         server.registerTool(
           tool,
           {
-            description:
-              tool === 'turn_light_off'
-                ? 'Request dedicated OFF for a confirmed infrared light; physical state remains unverified.'
-                : tool === 'set_curtain_position'
-                  ? 'Request a Curtain 3 opening percentage (0 closed, 100 open). API acceptance leaves actual state unverified.'
-                  : tool === 'get_climate'
-                    ? 'Read climate from an allowlisted Hub 2 or Hub 3.'
-                    : tool === 'get_room_light_level'
-                      ? 'Read the ambient light level (1–20) from an allowlisted Hub 2.'
-                      : tool === 'get_device_status'
-                        ? 'Read the opening percentage and battery level of an allowlisted Curtain 3.'
-                        : 'List allowlisted device aliases and verified inventory capabilities.',
+            description: descriptions[tool],
             inputSchema: toolInputSchemas[tool],
             outputSchema: z
               .object({ ok: z.literal(true), result: toolResultSchemas[tool] })

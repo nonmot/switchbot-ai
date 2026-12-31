@@ -411,7 +411,11 @@ describe('official MCP client through authenticated Worker', () => {
           'get_climate',
           'get_room_light_level',
           'get_device_status',
+          'discover_devices',
+          'get_plug_power',
+          'set_plug_power',
           'turn_light_off',
+          'set_curtain_position',
         ]);
         expect(
           tools.tools.find((tool) => tool.name === 'turn_light_off')
@@ -559,6 +563,10 @@ describe('official MCP client through authenticated Worker', () => {
           'get_climate',
           'get_room_light_level',
           'get_device_status',
+          'discover_devices',
+          'get_plug_power',
+          'set_plug_power',
+          'set_curtain_position',
         ],
       );
       const result = await client.callTool({

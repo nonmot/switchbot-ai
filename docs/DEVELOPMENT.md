@@ -43,10 +43,13 @@ chmod 600 "$HOME/.config/switchbot-ai/devices.json" "$HOME/.config/switchbot-ai/
 ```sh
 pnpm run build
 node apps/cli/dist/main.js --direct list_devices --json
+node apps/cli/dist/main.js --direct discover_devices --json
 node apps/cli/dist/main.js --direct get_climate living-hub --json
 node apps/cli/dist/main.js --direct get_room_light_level living-hub --json
 node apps/cli/dist/main.js --direct get_device_status living-curtain --json
 ```
+
+動的機器だけを使う場合、既定の `devices.json` は省略できる。 `discover_devices` で取得したPlug Mini (JP)の公開参照を `get_plug_power REF` または `set_plug_power REF on` に渡す。OFFは `off` を指定する。リモートCLIでも同じ引数を使い、接続先は `--server` または接続設定で指定する。
 
 設定場所を変える場合は `SWITCHBOT_AI_CONFIG_DIR` または `--config <devices.jsonのパス>`・`--credentials <credentials.jsonのパス>` を使う。資格情報の値や実IDを引数に渡さない。`--json` はstdoutに共有契約の1結果を出し、人向け表示はstderrに出す。
 

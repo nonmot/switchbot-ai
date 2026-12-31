@@ -7,18 +7,25 @@ export interface Principal {
 export interface PhysicalDevice {
   deviceId: string;
   deviceType: string;
+  deviceName?: string | undefined;
+  hubDeviceId?: string | undefined;
   group?: unknown;
   master?: unknown;
   curtainDevicesIds?: unknown;
 }
 export interface Inventory {
   physical: PhysicalDevice[];
-  infrared: { deviceId: string; remoteType: string; hubDeviceId: string }[];
+  infrared: {
+    deviceId: string;
+    remoteType: string;
+    hubDeviceId: string;
+    deviceName?: string | undefined;
+  }[];
 }
 export type HubDeviceType = 'Hub 2' | 'Hub 3';
 export interface DeviceStatus {
   deviceId: string;
-  deviceType: HubDeviceType | 'Curtain3';
+  deviceType: HubDeviceType | 'Curtain3' | 'Plug Mini (JP)';
   onlineStatus?: 'online' | 'offline' | undefined;
 }
 export interface CurtainStatusReading extends DeviceStatus {
@@ -27,6 +34,10 @@ export interface CurtainStatusReading extends DeviceStatus {
   battery: number;
   calibrate?: unknown;
   group?: unknown;
+}
+export interface PlugPowerReading extends DeviceStatus {
+  deviceType: 'Plug Mini (JP)';
+  power: 'on' | 'off';
 }
 export interface HubStatus extends DeviceStatus {
   deviceType: HubDeviceType;
@@ -46,6 +57,15 @@ export type CommandOutcome =
   | { status: 'rejected'; commandAccepted: false; reason: PublicErrorCode }
   | { status: 'unknown'; commandAccepted: null; reason: PublicErrorCode };
 export interface SwitchBotPort {
+  deviceReference(
+    deviceId: string,
+    curtainMembers?: readonly string[],
+  ): Promise<string>;
+  getPlugPower(deviceId: string): Promise<PlugPowerReading>;
+  setPlugPower(
+    deviceId: string,
+    power: PlugPowerReading['power'],
+  ): Promise<CommandOutcome>;
   listInventory(): Promise<Inventory>;
   getHubClimate(
     deviceId: string,

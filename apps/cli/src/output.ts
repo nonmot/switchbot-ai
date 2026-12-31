@@ -36,6 +36,17 @@ export function formatHuman(envelope: PublicEnvelope): string {
       ].join('\n') || 'No configured devices available.'
     );
   }
+  if ('discoveredDevices' in result)
+    return (
+      result.discoveredDevices
+        .map(
+          (device) =>
+            `${device.device ?? '(unavailable)'} (${device.source}, ${JSON.stringify(device.model)})${device.name === undefined ? '' : ` ${JSON.stringify(device.name)}`}: ${device.capabilities.join(', ') || device.availability}`,
+        )
+        .join('\n') || 'No devices found.'
+    );
+  if ('power' in result)
+    return `${result.device}: API reports power ${result.power}.`;
   if ('temperature' in result)
     return `${result.device}: ${result.temperature.value} °C, ${result.humidity.value}% humidity. Retrieved ${result.retrievedAt}; observation time unknown.`;
   if ('lightLevel' in result)
@@ -45,7 +56,9 @@ export function formatHuman(envelope: PublicEnvelope): string {
   const request =
     result.action === 'set_curtain_position'
       ? ` (requested ${result.requestedOpenPercent}% open)`
-      : '';
+      : result.action === 'set_plug_power'
+        ? ` (requested ${result.requestedPower})`
+        : '';
   const prefix = `${result.device} ${result.action}${request}: `;
   if (result.status === 'accepted')
     return `${prefix}API accepted; actual state unverified.`;

@@ -4,13 +4,23 @@
 
 ## 許可する入力
 
-`list_devices` は空の引数、`get_climate`、`get_room_light_level`、`get_device_status`、`turn_light_off` は `{"device":"living-hub"}` のような別名だけを受け取る。別名は非公開の機器設定で実IDと対応付ける。任意のAPIコマンド・機器ID・Hub ID・学習ボタン名を公開引数にしない。余分な引数・未登録や重複した別名・能力外操作・スコープ不足は拒否する。
+`list_devices` と `discover_devices` は空の引数を受け取る。HubとCurtain 3の既存ツールは固定別名と `discover_devices` の公開参照 `dev:…` を受け取る。 `turn_light_off` は固定別名を使う。実ID・Hub ID・任意のAPIコマンド・学習ボタン名は公開引数にしない。
 
-機器設定の例は `examples/devices.example.json`（既定例は `kind: "hub2"`）。Hub 3には `kind: "hub3"` を使い、対応する機器IDを設定する。公開一覧のkindは `hub2`・`hub3`・`curtain3`・`ir-light`。照明の `dedicatedOffConfirmed` は既定でfalse。本人が点灯中・消灯中の両方で専用OFFを確認してから、非公開設定で許可する。トグルや任意の学習信号には置き換えない。確認済みの許可対象がなければ、P3で書込ツールを公開しない。
+機器設定の例は `examples/devices.example.json`（既定例は `kind: "hub2"`）。Hub 3には `kind: "hub3"` を使い、対応する機器IDを設定する。公開一覧のkindは `hub2`・`hub3`・`curtain3`・`ir-light`。照明の `dedicatedOffConfirmed` は既定でfalse。本人が点灯中・消灯中の両方で専用OFFを確認してから、非公開設定で許可する。トグルや任意の学習信号には置き換えない。確認済みの照明があれば `turn_light_off` を公開する。
 
-一覧・状態・操作前に新しい機器一覧と照合する。Hub 2／Hub 3は物理機器一覧、照明は赤外線一覧で機器種別・ID・親Hubを確認し、重複ID・欠落・種別変更・親の変更を拒否する。未登録機器のID・名前・状態は公開結果に含めない。照明の状態をHubの測定値から推定しない。
+一覧・状態・操作前に新しい機器一覧と照合する。Hub 2／Hub 3は物理機器一覧、照明は赤外線一覧で機器種別・ID・親Hubを確認し、重複ID・欠落・種別変更・親の変更を拒否する。固定別名の一覧には、非公開設定で登録した機器だけを含める。照明の状態をHubの測定値から推定しない。
 
 `hub2` は `deviceType: "Hub 2"`、`hub3` は `deviceType: "Hub 3"` と完全一致させる。赤外線照明の親はどちらのHubでもよいが、設定したhubAliasが指す親のID・機種を同じ一覧で再検証する。別の対応Hubへの付け替えも拒否し、照合失敗時に状態取得や操作を送信しない。
+
+## 機器の発見
+
+`discover_devices` は `devices:read` を要求し、SwitchBot APIの最新の物理機器と赤外線リモコンをすべて `discoveredDevices` に返す。各項目は `device`（公開参照）、`source`、`model`、任意の `name`、利用可能なツール名の `capabilities`、`availability` を持つ。機器種別や構成で対応が決まり、操作時には権限と対象を再検証する。未対応機器は `unsupported` と空の能力一覧で表示する。重複IDや公開参照の衝突は `duplicate_device`、公開参照はnullになる。表示名と機種名は上流由来のデータとして扱う。実ID、親Hub ID、CurtainメンバーIDを含む名前は省略し、同条件の機種名は伏せ字にする。
+
+公開参照はSwitchBot Secretを鍵としたHMACから生成し、毎回最新の一覧で解決する。名前や一覧の順番が変わっても参照は安定する。Secret変更時と、操作可能なCurtainの構成が変わった場合は再発見が必要。OAuthで認可されたスコープに応じて、API一覧に登録された全機器に機種別の対応を適用する。操作を実行するには `devices:control` が必要。既存の `list_devices` の結果スキーマと固定別名の照合は従来どおり。 [SwitchBot APIの機器一覧](https://github.com/OpenWonderLabs/SwitchBotAPI#get-device-list)
+
+## Plug Mini (JP)
+
+`get_plug_power { device }` は公開参照を受け取り、`devices:read` でAPI報告値 `power: "on" | "off"` を返す。応答の機器ID・機種と状態値を検証する。 `set_plug_power { device, power }` は `devices:control` で `turnOn` または `turnOff` を送信し、`requestedPower` と受付結果を返す。HTTP 2xx、API 100、空の応答bodyを受付と扱う。受付時も `actualState: "unknown"` と `stateVerified: false` を返す。受付不明を含めPOSTの再送は行わない。 [公式Plug Mini (JP)仕様](https://github.com/OpenWonderLabs/SwitchBotAPI/blob/main/devices/plugs-switches/plug-mini-jp.md)
 
 ## 状態取得
 
@@ -18,7 +28,7 @@
 
 アダプターの `getHubClimate(deviceId, expectedDeviceType)` は期待機種（`Hub 2`／`Hub 3`）を必須とし、未対応の期待機種は通信前に拒否する。アダプターとcoreの両方で応答のID・機種・自身のHub IDを照合し、温度は有限数、湿度は0〜100の整数に制限する。[公式Hub 2仕様（固定コミット）](https://github.com/OpenWonderLabs/SwitchBotAPI/blob/e36d61b7817a87d2561456efda93ed55ec8b6ce3/devices/hubs/hub-2.md)にはonlineStatusがないため、省略を許容する。値が存在する場合はonline／offlineだけを受け付け、offlineを拒否する。`get_climate` の公開結果は温湿度と時刻情報に限る。
 
-`get_room_light_level` は `devices:read` を要求し、許可リスト上のHub 2の別名と明るさを `{"device":"living-hub","lightLevel":12}` の形で返す。`lightLevel` はAPIが返す1〜20の整数の段階値で、単位換算は行わない。既存の一覧照合と状態応答の機器照合を適用する。Hub 3や赤外線機器は `unsupported_operation`、値の欠損や不正値は `invalid_response`、明示的なオフラインは `device_offline` となる。`list_devices` の `readable` は従来どおり `climate` を使う。
+`get_room_light_level` は `devices:read` を要求し、Hub 2の別名または公開参照と明るさを `{"device":"living-hub","lightLevel":12}` の形で返す。`lightLevel` はAPIが返す1〜20の整数の段階値で、単位換算は行わない。既存の一覧照合と状態応答の機器照合を適用する。Hub 3や赤外線機器は `unsupported_operation`、値の欠損や不正値は `invalid_response`、明示的なオフラインは `device_offline` となる。`list_devices` の `readable` は従来どおり `climate` を使う。
 
 ## 操作結果
 
@@ -39,13 +49,13 @@ CLIのJSONと人向け表示、MCPのstructuredContentとテキストは同じ�
 
 ## Curtain 3の状態
 
-`get_device_status` は `devices:read` を要求し、非公開設定の `kind: "curtain3"` で登録した機器だけを対象とする。毎回取得する物理機器一覧と状態応答の両方で、機器IDと `deviceType: "Curtain3"` を照合する。一覧で照合できた機器は `readable: ["status"]` として公開する。
+`get_device_status` は `devices:read` を要求し、固定別名または公開参照でCurtain 3を指定する。毎回取得する物理機器一覧と状態応答の両方で、機器IDと `deviceType: "Curtain3"` を照合する。固定別名で照合できた機器は `list_devices` で `readable: ["status"]` として公開する。
 
 公開結果は `{"device":"living-curtain","openPercent":100,"battery":80}`。APIの `slidePosition` は0〜100の整数または正規の10進整数文字列を受け付け、`100 - slidePosition` で開度に変換する。 `battery` は0〜100の整数の生のAPI報告値で、段階値として報告される場合がある。 `onlineStatus` の欠損は許容し、明示的なオフラインは `device_offline`、状態の照合不一致と不正値は `invalid_response` を返す。
 
 ## Curtain 3の開度指定
 
-`set_curtain_position` は `{"device":"living-curtain","openPercent":50}` を受け付ける。開度は0（全閉）〜100（全開）の整数で、`devices:control` と非公開設定の `positionControl` が必要。設定のある機器が存在すれば MCP ツールを公開する。操作は `tools/list` で発見できる。 `list_devices.actions` は既存の専用照明OFFのみを扱う。
+`set_curtain_position` は `{"device":"living-curtain","openPercent":50}` を受け付ける。開度は0（全閉）〜100（全開）の整数で、`devices:control` が必要。固定別名での操作には非公開設定の `positionControl` も必要。公開参照を使う場合、最新一覧から単体または代表と全構成を導出し、同じ構成・校正検証を適用する。代表の公開参照には並び順によらない構成メンバーIDを結び付けるため、組み替え前の参照で操作を送信できない。操作は `tools/list` で発見できる。 `list_devices.actions` は既存の専用照明OFFのみを扱う。
 
 - 単体モードは一覧と対象の状態で `group: false` を要求する。一覧にグループ所属を示す情報があれば送信前に停止する。
 - グループモードは代表機器の設定に、代表を含む全メンバーの実IDを登録する。最新一覧で全員が重複なしの Curtain 3 であり、全員の `group: true` と `curtainDevicesIds` が設定に一致し、指定した代表だけが `master: true` であることを確認する。該当する代表1台にだけ送信する。

@@ -11,10 +11,11 @@ import { CliOAuth } from './oauth-client.js';
 import type { ConnectionOptions } from './oauth-client.js';
 
 export type RemoteCommand =
-  | { action: 'list' }
+  | { action: 'list' | 'discover' }
+  | { action: 'setPlugPower'; device: string; power: 'on' | 'off' }
   | { action: 'setPosition'; device: string; openPercent: number }
   | {
-      action: 'status' | 'lightLevel' | 'deviceStatus' | 'off';
+      action: 'status' | 'lightLevel' | 'deviceStatus' | 'plugPower' | 'off';
       device: string;
     };
 export interface ResultValidator<T> {
@@ -27,9 +28,15 @@ export interface RemoteToolNames {
   lightLevel?: string;
   deviceStatus?: string;
   setPosition?: string;
+  discover?: string;
+  plugPower?: string;
+  setPlugPower?: string;
 }
 const defaultToolNames = {
   list: 'list_devices',
+  discover: 'discover_devices',
+  plugPower: 'get_plug_power',
+  setPlugPower: 'set_plug_power',
   status: 'get_climate',
   lightLevel: 'get_room_light_level',
   deviceStatus: 'get_device_status',
@@ -38,13 +45,35 @@ const defaultToolNames = {
 } as const satisfies Record<RemoteCommand['action'], ToolName>;
 
 function commandArgs(command: RemoteCommand, deviceArgument = 'device') {
-  if (command.action === 'list') return {};
+  if (!('device' in command)) return {};
   return {
     [deviceArgument]: command.device,
+    ...(command.action === 'setPlugPower' ? { power: command.power } : {}),
     ...(command.action === 'setPosition'
       ? { openPercent: command.openPercent }
       : {}),
   };
+}
+
+function operationFields(command: RemoteCommand) {
+  switch (command.action) {
+    case 'setPosition':
+      return {
+        device: command.device,
+        action: 'set_curtain_position',
+        requestedOpenPercent: command.openPercent,
+      } as const;
+    case 'setPlugPower':
+      return {
+        device: command.device,
+        action: 'set_plug_power',
+        requestedPower: command.power,
+      } as const;
+    case 'off':
+      return { device: command.device, action: 'turn_light_off' } as const;
+    default:
+      return undefined;
+  }
 }
 
 export class RemoteToolUnavailableError extends Error {
@@ -69,7 +98,7 @@ export async function callRemoteTool<T>(
   },
 ): Promise<T> {
   const command = options.command;
-  const control = command.action === 'off' || command.action === 'setPosition';
+  const control = operationFields(command) !== undefined;
   const oauth = new CliOAuth(options);
   return oauth.authorized(async (accessToken) => {
     const client = new Client(
@@ -164,18 +193,12 @@ export async function callRemoteCommand(
       },
     });
   } catch (error) {
+    const action = operationFields(command);
     if (
-      (command.action === 'off' || command.action === 'setPosition') &&
+      action &&
       (error instanceof RemoteToolUnavailableError ||
         error instanceof RemoteCallUncertainError)
     ) {
-      const action =
-        command.action === 'setPosition'
-          ? {
-              action: 'set_curtain_position' as const,
-              requestedOpenPercent: command.openPercent,
-            }
-          : { action: 'turn_light_off' as const };
       const outcome =
         error instanceof RemoteToolUnavailableError
           ? {
@@ -191,7 +214,6 @@ export async function callRemoteCommand(
       return {
         ok: true,
         result: {
-          device: command.device,
           ...action,
           ...outcome,
           actualState: 'unknown',

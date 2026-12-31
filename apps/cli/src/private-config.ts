@@ -8,6 +8,12 @@ export async function readPrivateJson(filePath: string): Promise<unknown> {
   return readJson(filePath, true);
 }
 
+export async function readDefaultDeviceConfig(
+  filePath: string,
+): Promise<unknown> {
+  return readJson(filePath, true, { devices: [] });
+}
+
 /** Public connection configuration contains only a URL, never credentials. */
 export async function readPublicJson(filePath: string): Promise<unknown> {
   return readJson(filePath, false);
@@ -16,6 +22,7 @@ export async function readPublicJson(filePath: string): Promise<unknown> {
 async function readJson(
   filePath: string,
   privateOnly: boolean,
+  missingFallback?: unknown,
 ): Promise<unknown> {
   if (
     (process.platform !== 'darwin' && process.platform !== 'linux') ||
@@ -67,7 +74,14 @@ async function readJson(
     return JSON.parse(
       new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(0, size)),
     ) as unknown;
-  } catch {
+  } catch (error) {
+    if (
+      missingFallback !== undefined &&
+      error instanceof Error &&
+      'code' in error &&
+      error.code === 'ENOENT'
+    )
+      return missingFallback;
     throw new AppError('configuration_error');
   } finally {
     await handle?.close();

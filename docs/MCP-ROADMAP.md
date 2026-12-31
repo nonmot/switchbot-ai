@@ -14,12 +14,16 @@
 | `set_curtain_position` | `device`、`openPercent`                                            | 許可済み Curtain 3 を0（全閉）〜100（全開）の整数で指定する。MCPと直接・遠隔CLIに対応。実機操作は未検証                               |
 | `set_ac`               | `device`、`power`、必要に応じて `mode`、`temperatureC`、`fanSpeed` | 対応する操作の組み合わせと値域を型番・登録方式ごとに確認する。機器に必要な設定が足りない場合は送信前に拒否する                        |
 
-`list_devices` では機器ごとの利用可能な操作を返し、AIが呼び出し前に確認できるようにする。既存の厳格な結果スキーマとCLIの互換性を確認し、項目を追加する場合は既存クライアントを含むテストを通す。互換性を保てない場合は機器能力を返す別ツールを検討する。
+## 全機器対応の分割
+
+1. PR1で `discover_devices`、公開参照によるHubとCurtain 3の読み取り、Curtain 3の開度指定、Plug Mini (JP)の状態取得・電源操作を追加する。 `list_devices` の契約は維持する。
+2. PR2で照明の対応を拡張する。
+3. PR3でTVとDIYを扱う。機器一覧の赤外線項目はボタンを列挙しないため、DIYのボタンは非公開設定のマッピングで指定する。
 
 ## 共通の契約
 
-- 公開入力には機器の別名を使う。機器ID・親Hub ID・任意のAPIコマンドは非公開とする。操作前に登録情報と機器一覧を照合する。
-- 読み取りには `devices:read`、操作には `devices:control` を要求する。許可された機器と操作の組み合わせだけを実行する。
+- 公開入力には用途に応じて固定別名または機器の公開参照を使う。機器ID・親Hub ID・任意のAPIコマンドは非公開とする。操作前に登録情報と機器一覧を照合する。
+- 読み取りには `devices:read`、操作には `devices:control` を要求する。最新の一覧で確認できた対応機器と操作の組み合わせを実行する。
 - 受付結果は `status` と `commandAccepted` で返す。実状態を取得できない赤外線操作は `actualState: "unknown"` と `stateVerified: false` を返す。送信後のタイムアウトは結果不明として扱い、自動再送しない。
 - SwitchBot API固有のフィールドや単位の変換は `packages/switchbot`、機器能力・認可は `packages/core`、公開スキーマは `packages/contracts` に置く。WorkerとCLIで同じ契約を使う。
 

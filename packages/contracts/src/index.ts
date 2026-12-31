@@ -9,12 +9,21 @@ export const foundationStatusSchema = z.object({
 export type FoundationStatus = z.infer<typeof foundationStatusSchema>;
 
 export const deviceAliasSchema = z.string().regex(/^[a-z][a-z0-9_-]{0,47}$/);
+export const deviceReferenceSchema = z.string().regex(/^dev:[a-f0-9]{40}$/);
+const deviceTargetSchema = z.union([deviceAliasSchema, deviceReferenceSchema]);
+const powerSchema = z.enum(['on', 'off']);
 export const scopeSchema = z.enum(['devices:read', 'devices:control']);
 export type Scope = z.infer<typeof scopeSchema>;
 const percentSchema = z.number().int().min(0).max(100);
-const actionSchema = z.enum(['turn_light_off', 'set_curtain_position']);
+const actionSchema = z.enum([
+  'turn_light_off',
+  'set_curtain_position',
+  'set_plug_power',
+]);
 export const toolNameSchema = z.enum([
   'list_devices',
+  'discover_devices',
+  'get_plug_power',
   'get_climate',
   'get_room_light_level',
   'get_device_status',
@@ -24,12 +33,17 @@ export type ToolName = z.infer<typeof toolNameSchema>;
 
 export const toolInputSchemas = {
   list_devices: z.object({}).strict(),
-  get_climate: z.object({ device: deviceAliasSchema }).strict(),
-  get_room_light_level: z.object({ device: deviceAliasSchema }).strict(),
-  get_device_status: z.object({ device: deviceAliasSchema }).strict(),
+  discover_devices: z.object({}).strict(),
+  get_plug_power: z.object({ device: deviceReferenceSchema }).strict(),
+  set_plug_power: z
+    .object({ device: deviceReferenceSchema, power: powerSchema })
+    .strict(),
+  get_climate: z.object({ device: deviceTargetSchema }).strict(),
+  get_room_light_level: z.object({ device: deviceTargetSchema }).strict(),
+  get_device_status: z.object({ device: deviceTargetSchema }).strict(),
   turn_light_off: z.object({ device: deviceAliasSchema }).strict(),
   set_curtain_position: z
-    .object({ device: deviceAliasSchema, openPercent: percentSchema })
+    .object({ device: deviceTargetSchema, openPercent: percentSchema })
     .strict(),
 } as const;
 
@@ -88,7 +102,7 @@ export const listDevicesResultSchema = z
 export type ListDevicesResult = z.infer<typeof listDevicesResultSchema>;
 export const climateResultSchema = z
   .object({
-    device: deviceAliasSchema,
+    device: deviceTargetSchema,
     temperature: z
       .object({ value: z.number().finite(), unit: z.literal('celsius') })
       .strict(),
@@ -106,7 +120,7 @@ export type ClimateResult = z.infer<typeof climateResultSchema>;
 
 export const roomLightLevelResultSchema = z
   .object({
-    device: deviceAliasSchema,
+    device: deviceTargetSchema,
     lightLevel: z.number().int().min(1).max(20),
   })
   .strict();
@@ -114,15 +128,51 @@ export type RoomLightLevelResult = z.infer<typeof roomLightLevelResultSchema>;
 
 export const deviceStatusResultSchema = z
   .object({
-    device: deviceAliasSchema,
+    device: deviceTargetSchema,
     openPercent: percentSchema,
     battery: percentSchema,
   })
   .strict();
 export type DeviceStatusResult = z.infer<typeof deviceStatusResultSchema>;
 
+export const discoveryResultSchema = z
+  .object({
+    discoveredDevices: z.array(
+      z
+        .object({
+          device: deviceReferenceSchema.nullable(),
+          name: z.string().optional(),
+          source: z.enum(['physical', 'infrared']),
+          model: z.string(),
+          capabilities: z.array(
+            z.enum([
+              'get_climate',
+              'get_room_light_level',
+              'get_device_status',
+              'set_curtain_position',
+              'get_plug_power',
+              'set_plug_power',
+            ]),
+          ),
+          availability: z.enum([
+            'supported',
+            'unsupported',
+            'duplicate_device',
+          ]),
+        })
+        .strict(),
+    ),
+  })
+  .strict();
+export type DiscoveryResult = z.infer<typeof discoveryResultSchema>;
+export const plugPowerResultSchema = z
+  .object({
+    device: deviceReferenceSchema,
+    power: powerSchema,
+  })
+  .strict();
+
 const operationBase = {
-  device: deviceAliasSchema,
   actualState: z.literal('unknown'),
   stateVerified: z.literal(false),
 };
@@ -166,19 +216,30 @@ function operationResultFor<T extends z.ZodRawShape>(action: T) {
   ]);
 }
 const lightOperationResultSchema = operationResultFor({
+  device: deviceAliasSchema,
   action: z.literal('turn_light_off'),
 });
 const curtainOperationResultSchema = operationResultFor({
+  device: deviceTargetSchema,
   action: z.literal('set_curtain_position'),
   requestedOpenPercent: percentSchema,
+});
+const plugOperationResultSchema = operationResultFor({
+  device: deviceReferenceSchema,
+  action: z.literal('set_plug_power'),
+  requestedPower: powerSchema,
 });
 export const operationResultSchema = z.union([
   lightOperationResultSchema,
   curtainOperationResultSchema,
+  plugOperationResultSchema,
 ]);
 export type OperationResult = z.infer<typeof operationResultSchema>;
 export const toolResultSchemas = {
   list_devices: listDevicesResultSchema,
+  discover_devices: discoveryResultSchema,
+  get_plug_power: plugPowerResultSchema,
+  set_plug_power: plugOperationResultSchema,
   get_climate: climateResultSchema,
   get_room_light_level: roomLightLevelResultSchema,
   get_device_status: deviceStatusResultSchema,
@@ -198,6 +259,8 @@ export const publicEnvelopeSchema = z.discriminatedUnion('ok', [
       ok: z.literal(true),
       result: z.union([
         listDevicesResultSchema,
+        discoveryResultSchema,
+        plugPowerResultSchema,
         climateResultSchema,
         roomLightLevelResultSchema,
         deviceStatusResultSchema,

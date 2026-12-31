@@ -1,6 +1,9 @@
 import {
   climateResultSchema,
   deviceStatusResultSchema,
+  deviceReferenceSchema,
+  plugPowerResultSchema,
+  type DiscoveryResult,
   type DeviceStatusResult,
   roomLightLevelResultSchema,
   type RoomLightLevelResult,
@@ -27,6 +30,7 @@ import type {
   HubStatus,
   Inventory,
   Principal,
+  PhysicalDevice,
   SwitchBotPort,
 } from './ports.js';
 
@@ -84,8 +88,65 @@ function inventoryReason(
   return undefined;
 }
 
+type PositionControl = NonNullable<
+  Extract<PrivateDevice, { kind: 'curtain3' }>['positionControl']
+>;
+
+function discoveredPositionControl(
+  row: PhysicalDevice,
+  inventory: Inventory,
+): PositionControl | undefined {
+  let positionControl: PositionControl;
+  if (row.group === false) {
+    positionControl = { mode: 'standalone' };
+  } else {
+    const ids: unknown = row.curtainDevicesIds;
+    if (
+      row.group !== true ||
+      row.master !== true ||
+      !Array.isArray(ids) ||
+      ids.length < 2 ||
+      ids.length > 100 ||
+      new Set(ids).size !== ids.length ||
+      !ids.includes(row.deviceId) ||
+      !ids.every(
+        (id): id is string =>
+          typeof id === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(id),
+      )
+    )
+      return undefined;
+    positionControl = { mode: 'group', memberDeviceIds: ids };
+  }
+  return positionTargetMatches(
+    { deviceId: row.deviceId, positionControl },
+    inventory,
+  )
+    ? positionControl
+    : undefined;
+}
+
+function capabilitiesFor(
+  row: PhysicalDevice,
+  positionControl: PositionControl | undefined,
+): DiscoveryResult['discoveredDevices'][number]['capabilities'] {
+  switch (row.deviceType) {
+    case 'Hub 2':
+      return ['get_climate', 'get_room_light_level'];
+    case 'Hub 3':
+      return ['get_climate'];
+    case 'Curtain3':
+      return positionControl
+        ? ['get_device_status', 'set_curtain_position']
+        : ['get_device_status'];
+    case 'Plug Mini (JP)':
+      return ['get_plug_power', 'set_plug_power'];
+    default:
+      return [];
+  }
+}
+
 function positionTargetMatches(
-  device: Extract<PrivateDevice, { kind: 'curtain3' }>,
+  device: { deviceId: string; positionControl?: PositionControl | undefined },
   inventory: Inventory,
 ): boolean {
   const control = device.positionControl;
@@ -195,6 +256,140 @@ export function createDeviceService(input: unknown, port: SwitchBotPort) {
     if (reason) throw new AppError(reason);
     return inventory;
   }
+  async function inventoryReferences(inventory: Inventory) {
+    const rows = [
+      ...inventory.physical.map((row) => ({
+        row,
+        source: 'physical' as const,
+        model: row.deviceType,
+      })),
+      ...inventory.infrared.map((row) => ({
+        row,
+        source: 'infrared' as const,
+        model: row.remoteType,
+      })),
+    ];
+    const idCounts = new Map<string, number>();
+    for (const { row } of rows)
+      idCounts.set(row.deviceId, (idCounts.get(row.deviceId) ?? 0) + 1);
+
+    const privateIds = new Set(
+      [
+        ...idCounts.keys(),
+        ...rows.flatMap(({ row, source }) => [
+          ...(row.hubDeviceId ? [row.hubDeviceId] : []),
+          ...(source === 'physical' && Array.isArray(row.curtainDevicesIds)
+            ? row.curtainDevicesIds.filter(
+                (id): id is string => typeof id === 'string' && id.length > 0,
+              )
+            : []),
+        ]),
+        ...config.devices.flatMap((device) => [
+          device.deviceId,
+          ...(device.kind === 'curtain3' &&
+          device.positionControl?.mode === 'group'
+            ? device.positionControl.memberDeviceIds
+            : []),
+        ]),
+      ].map((id) => id.toLowerCase()),
+    );
+    const referenced = [];
+    const referenceCounts = new Map<string, number>();
+    // Bound Web Crypto concurrency even for large inventories.
+    for (let offset = 0; offset < rows.length; offset += 64) {
+      const batch = await Promise.all(
+        rows.slice(offset, offset + 64).map(async (entry) => {
+          const { row, source } = entry;
+          const positionControl =
+            source === 'physical' && row.deviceType === 'Curtain3'
+              ? discoveredPositionControl(row, inventory)
+              : undefined;
+          // Regrouping invalidates a reference that could previously send a command.
+          const members =
+            positionControl?.mode === 'group'
+              ? [...positionControl.memberDeviceIds].sort()
+              : positionControl?.mode === 'standalone'
+                ? [row.deviceId]
+                : undefined;
+          const reference = deviceReferenceSchema.parse(
+            await port.deviceReference(row.deviceId, members),
+          );
+          return { ...entry, reference, positionControl };
+        }),
+      );
+      for (const entry of batch)
+        referenceCounts.set(
+          entry.reference,
+          (referenceCounts.get(entry.reference) ?? 0) + 1,
+        );
+      referenced.push(...batch);
+    }
+    return {
+      privateIds,
+      entries: referenced.map((entry) => ({
+        ...entry,
+        collision:
+          idCounts.get(entry.row.deviceId) !== 1 ||
+          referenceCounts.get(entry.reference) !== 1 ||
+          privateIds.has(entry.reference),
+      })),
+    };
+  }
+
+  async function resolveDiscovered(reference: string) {
+    const inventory = await port.listInventory();
+    const match = (await inventoryReferences(inventory)).entries.find(
+      (entry) => entry.reference === reference,
+    );
+    if (!match) throw new AppError('unknown_device');
+    if (match.collision) throw new AppError('duplicate_device');
+    if (match.source !== 'physical')
+      throw new AppError('unsupported_operation');
+    return {
+      inventory,
+      row: match.row,
+      positionControl: match.positionControl,
+    };
+  }
+
+  async function resolvePhysical(
+    alias: string,
+    types: readonly string[],
+    position = false,
+  ) {
+    if (deviceReferenceSchema.safeParse(alias).success) {
+      const { row, inventory, positionControl } =
+        await resolveDiscovered(alias);
+      return {
+        deviceId: row.deviceId,
+        deviceType: row.deviceType,
+        inventory,
+        positionControl,
+      };
+    }
+    const device = target(alias);
+    if (
+      device.kind === 'ir-light' ||
+      !types.includes(physicalDeviceTypes[device.kind]) ||
+      (position && (device.kind !== 'curtain3' || !device.positionControl))
+    )
+      throw new AppError('unsupported_operation');
+    return {
+      deviceId: device.deviceId,
+      deviceType: physicalDeviceTypes[device.kind],
+      inventory: await validateInventory(device),
+      positionControl:
+        device.kind === 'curtain3' ? device.positionControl : undefined,
+    };
+  }
+
+  async function plugTarget(reference: string): Promise<string> {
+    const { row } = await resolveDiscovered(reference);
+    if (row.deviceType !== 'Plug Mini (JP)')
+      throw new AppError('unsupported_operation');
+    return row.deviceId;
+  }
+
   return {
     async listDevices(
       principal: Principal,
@@ -227,6 +422,87 @@ export function createDeviceService(input: unknown, port: SwitchBotPort) {
       }
       return { devices, unavailable };
     },
+    async discoverDevices(
+      principal: Principal,
+      input: unknown = {},
+    ): Promise<DiscoveryResult> {
+      if (!toolInputSchemas.discover_devices.safeParse(input).success)
+        throw new AppError('invalid_input');
+      authorize(principal, 'devices:read');
+      const inventory = await port.listInventory();
+      const { privateIds, entries } = await inventoryReferences(inventory);
+      const redact = (value: string) => {
+        const lower = value.toLowerCase();
+        // Omit the entire field if an identifier is embedded anywhere in it.
+        return [...privateIds].some((id) => lower.includes(id))
+          ? undefined
+          : value;
+      };
+      return {
+        discoveredDevices: entries.map(
+          ({ row, source, model, reference, collision, positionControl }) => {
+            const name =
+              row.deviceName === undefined ? undefined : redact(row.deviceName);
+            const capabilities =
+              source === 'physical' && !collision
+                ? capabilitiesFor(row, positionControl)
+                : [];
+            return {
+              device: collision ? null : reference,
+              source,
+              model: redact(model) ?? '[redacted]',
+              ...(name === undefined ? {} : { name }),
+              capabilities,
+              availability: collision
+                ? 'duplicate_device'
+                : capabilities.length
+                  ? 'supported'
+                  : 'unsupported',
+            };
+          },
+        ),
+      };
+    },
+    async getPlugPower(
+      principal: Principal,
+      input: unknown,
+    ): Promise<ToolResultMap['get_plug_power']> {
+      const parsed = toolInputSchemas.get_plug_power.safeParse(input);
+      if (!parsed.success) throw new AppError('invalid_input');
+      authorize(principal, 'devices:read');
+      const device = parsed.data.device;
+      const id = await plugTarget(device);
+      const reading = await port.getPlugPower(id);
+      validateDeviceStatus(reading, id, 'Plug Mini (JP)');
+      const result = plugPowerResultSchema.safeParse({
+        device,
+        power: reading.power,
+      });
+      if (!result.success) throw new AppError('invalid_response');
+      return result.data;
+    },
+    async setPlugPower(
+      principal: Principal,
+      input: unknown,
+    ): Promise<ToolResultMap['set_plug_power']> {
+      const parsed = toolInputSchemas.set_plug_power.safeParse(input);
+      if (!parsed.success) throw new AppError('invalid_input');
+      const { device, power } = parsed.data;
+      return runOperation(
+        {
+          device,
+          action: 'set_plug_power',
+          requestedPower: power,
+          actualState: 'unknown',
+          stateVerified: false,
+        },
+        async () => {
+          authorize(principal, 'devices:control');
+          return plugTarget(device);
+        },
+        (id) => port.setPlugPower(id, power),
+      );
+    },
     async getClimate(
       principal: Principal,
       input: unknown,
@@ -234,21 +510,16 @@ export function createDeviceService(input: unknown, port: SwitchBotPort) {
       const parsed = toolInputSchemas.get_climate.safeParse(input);
       if (!parsed.success) throw new AppError('invalid_input');
       authorize(principal, 'devices:read');
-      const device = target(parsed.data.device);
-      if (device.kind !== 'hub2' && device.kind !== 'hub3')
+      const { deviceId, deviceType } = await resolvePhysical(
+        parsed.data.device,
+        ['Hub 2', 'Hub 3'],
+      );
+      if (deviceType !== 'Hub 2' && deviceType !== 'Hub 3')
         throw new AppError('unsupported_operation');
-      await validateInventory(device);
-      const reading = await port.getHubClimate(
-        device.deviceId,
-        physicalDeviceTypes[device.kind],
-      );
-      validateHubStatus(
-        reading,
-        device.deviceId,
-        physicalDeviceTypes[device.kind],
-      );
+      const reading = await port.getHubClimate(deviceId, deviceType);
+      validateHubStatus(reading, deviceId, deviceType);
       const result = climateResultSchema.safeParse({
-        device: device.alias,
+        device: parsed.data.device,
         temperature: { value: reading.temperature, unit: 'celsius' },
         humidity: { value: reading.humidity, unit: 'percent' },
         retrievedAt: reading.retrievedAt,
@@ -264,13 +535,15 @@ export function createDeviceService(input: unknown, port: SwitchBotPort) {
       const parsed = toolInputSchemas.get_room_light_level.safeParse(input);
       if (!parsed.success) throw new AppError('invalid_input');
       authorize(principal, 'devices:read');
-      const device = target(parsed.data.device);
-      if (device.kind !== 'hub2') throw new AppError('unsupported_operation');
-      await validateInventory(device);
-      const reading = await port.getHubLightLevel(device.deviceId);
-      validateHubStatus(reading, device.deviceId, physicalDeviceTypes.hub2);
+      const { deviceId, deviceType } = await resolvePhysical(
+        parsed.data.device,
+        ['Hub 2'],
+      );
+      if (deviceType !== 'Hub 2') throw new AppError('unsupported_operation');
+      const reading = await port.getHubLightLevel(deviceId);
+      validateHubStatus(reading, deviceId, 'Hub 2');
       const result = roomLightLevelResultSchema.safeParse({
-        device: device.alias,
+        device: parsed.data.device,
         lightLevel: reading.lightLevel,
       });
       if (!result.success) throw new AppError('invalid_response');
@@ -283,18 +556,16 @@ export function createDeviceService(input: unknown, port: SwitchBotPort) {
       const parsed = toolInputSchemas.get_device_status.safeParse(input);
       if (!parsed.success) throw new AppError('invalid_input');
       authorize(principal, 'devices:read');
-      const device = target(parsed.data.device);
-      if (device.kind !== 'curtain3')
-        throw new AppError('unsupported_operation');
-      await validateInventory(device);
-      const reading = await port.getCurtainStatus(device.deviceId);
-      validateDeviceStatus(
-        reading,
-        device.deviceId,
-        physicalDeviceTypes.curtain3,
+      const { deviceId, deviceType } = await resolvePhysical(
+        parsed.data.device,
+        ['Curtain3'],
       );
+      if (deviceType !== 'Curtain3')
+        throw new AppError('unsupported_operation');
+      const reading = await port.getCurtainStatus(deviceId);
+      validateDeviceStatus(reading, deviceId, 'Curtain3');
       const result = deviceStatusResultSchema.safeParse({
-        device: device.alias,
+        device: parsed.data.device,
         openPercent: 100 - reading.slidePosition,
         battery: reading.battery,
       });
@@ -342,13 +613,14 @@ export function createDeviceService(input: unknown, port: SwitchBotPort) {
         },
         async () => {
           authorize(principal, 'devices:control');
-          const device = target(alias);
-          if (device.kind !== 'curtain3' || !device.positionControl)
-            throw new AppError('unsupported_operation');
-          const inventory = await validateInventory(device);
-          if (!positionTargetMatches(device, inventory))
-            throw new AppError('unsupported_operation');
+          const device = await resolvePhysical(alias, ['Curtain3'], true);
           const control = device.positionControl;
+          if (
+            device.deviceType !== 'Curtain3' ||
+            !control ||
+            !positionTargetMatches(device, device.inventory)
+          )
+            throw new AppError('unsupported_operation');
           const grouped = control.mode === 'group';
           const ids = grouped ? control.memberDeviceIds : [device.deviceId];
           await Promise.all(
@@ -378,6 +650,9 @@ export async function executeTool<K extends ToolName>(
     throw new AppError('invalid_input');
   const handlers = {
     list_devices: service.listDevices,
+    discover_devices: service.discoverDevices,
+    get_plug_power: service.getPlugPower,
+    set_plug_power: service.setPlugPower,
     get_climate: service.getClimate,
     get_room_light_level: service.getRoomLightLevel,
     get_device_status: service.getDeviceStatus,

@@ -20,6 +20,14 @@ export interface RegisterDiyArgs extends CommonArgs {
   mode: 'register-diy';
   credentialsPath?: string;
 }
+export interface ApplyDeviceConfigArgs {
+  mode: 'apply-device-config';
+  json: boolean;
+  accountId: string;
+  worker: string;
+  environment: 'staging' | 'production';
+  configPath: string;
+}
 export interface RemoteArgs extends CommonArgs {
   mode: 'remote';
   tool: ToolName;
@@ -40,6 +48,7 @@ export interface BootstrapArgs {
 export type CliArgs =
   | DirectArgs
   | RegisterDiyArgs
+  | ApplyDeviceConfigArgs
   | RemoteArgs
   | SessionArgs
   | BootstrapArgs
@@ -51,6 +60,9 @@ export const CLI_HELP = `Usage:
   switchbot-ai --direct <list_devices|discover_devices|get_climate DEVICE|get_room_light_level DEVICE|get_device_status DEVICE|turn_light_off ALIAS|set_curtain_position DEVICE OPEN_PERCENT|get_plug_power REF|set_plug_power REF (on/off)|set_light_power REF (on/off)|adjust_light_brightness REF (up/down)|set_tv_power REF (on/off)|adjust_tv_volume REF (up/down)|adjust_tv_channel REF (up/down)|set_tv_channel REF CHANNEL|press_diy_button REF BUTTON_REF> [--config PATH] [--credentials PATH] [--json]
 
   switchbot-ai --direct register_diy_button [--config PATH] [--credentials PATH]
+  switchbot-ai apply_device_config --account-id ID --worker NAME --environment staging|production --config PATH --apply [--json]
+  Worker NAME must end with -staging or -production to match --environment.
+  --apply replaces all of DEVICE_CONFIG. Reads CLOUDFLARE_API_TOKEN from the environment.
 
 Remote mode is the default. --config may select a public JSON {"serverUrl":"https://WORKER/mcp"} file.
 Default remote config: ~/.config/switchbot-ai/connection.json; private tokens stay in its token-cache directory.
@@ -79,12 +91,16 @@ export function parseArgs(args: readonly string[]): CliArgs {
         '--server',
         '--output',
         '--port',
+        '--account-id',
+        '--worker',
+        '--environment',
+        '--apply',
       ].includes(value) ||
       flags.has(value)
     )
       throw new AppError('invalid_input');
     flags.add(value);
-    if (value !== '--direct' && value !== '--json') {
+    if (value !== '--direct' && value !== '--json' && value !== '--apply') {
       const argument = args[++index];
       if (!argument || argument.startsWith('-') || argument.includes('\0'))
         throw new AppError('invalid_input');
@@ -97,6 +113,42 @@ export function parseArgs(args: readonly string[]): CliArgs {
   const json = flags.has('--json');
   const common = { json, ...(configPath ? { configPath } : {}) };
   const command = positional[0];
+  const accountId = values.get('--account-id');
+  const worker = values.get('--worker');
+  const environment = values.get('--environment');
+  if (command === 'apply_device_config') {
+    if (
+      !flags.has('--apply') ||
+      !accountId ||
+      !/^[a-f0-9]{32}$/i.test(accountId) ||
+      !worker ||
+      !/^[a-z0-9_][a-z0-9_-]*$/.test(worker) ||
+      (environment !== 'staging' && environment !== 'production') ||
+      !worker.endsWith(`-${environment}`) ||
+      !configPath ||
+      positional.length !== 1 ||
+      [...flags].some((flag) =>
+        [
+          '--direct',
+          '--server',
+          '--credentials',
+          '--output',
+          '--port',
+        ].includes(flag),
+      )
+    )
+      throw new AppError('invalid_input');
+    return {
+      mode: 'apply-device-config',
+      json,
+      accountId,
+      worker,
+      environment,
+      configPath,
+    };
+  }
+  if (accountId || worker || environment || flags.has('--apply'))
+    throw new AppError('invalid_input');
   if (command === 'bootstrap-owner') {
     if (
       flags.has('--direct') ||

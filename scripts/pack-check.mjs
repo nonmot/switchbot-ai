@@ -15,6 +15,7 @@ const cli = fileURLToPath(new URL('../apps/cli/', import.meta.url));
 const bin = 'dist/main.js';
 // Keep this independent of package.json so broadening "files" cannot weaken CI.
 const modules = [
+  'apply-device-config',
   'args',
   'bootstrap-owner',
   'index',
@@ -97,6 +98,7 @@ try {
     encoding: 'utf8',
   });
   assert.match(help, /--direct register_diy_button/);
+  assert.match(help, /apply_device_config/);
   const registration = spawnSync(
     process.execPath,
     [executable, '--direct', 'register_diy_button'],
@@ -105,6 +107,26 @@ try {
   assert.equal(registration.status, 2);
   assert.equal(registration.stdout, '');
   assert.match(registration.stderr, /invalid_input/);
+  const apply = spawnSync(
+    process.execPath,
+    [
+      executable,
+      'apply_device_config',
+      '--account-id',
+      'a'.repeat(32),
+      '--worker',
+      'switchbot-ai-staging',
+      '--environment',
+      'production',
+      '--config',
+      'unused.json',
+      '--apply',
+    ],
+    { encoding: 'utf8' },
+  );
+  assert.equal(apply.status, 2);
+  assert.equal(apply.stdout, '');
+  assert.match(apply.stderr, /invalid_input/);
   console.log(
     `CLI pack verified (${entries.length} files, private, executable bin).`,
   );

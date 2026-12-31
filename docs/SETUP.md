@@ -169,6 +169,22 @@ productionは[環境分離と更新](DEVELOPMENT.md#環境分離と更新)に従
 
 保存先は既定の `~/.config/switchbot-ai/devices.json` で、`--config PATH` で変更できる。`--credentials PATH` で使用する資格情報ファイルを選べる。設定ファイルがなければ権限 `0600` で作成する。親ディレクトリは所有者専用の `0700` を使用する。登録前に他のCLI登録や手動編集が設定を変更した場合は、内容を確認してから再実行する。登録は機器一覧の読み取りだけで確認する。CLIの登録同士はロックで直列化し、既存ファイルは置換直前に再確認する。外部エディターは同じロックを使わないため、再確認から置換までの間に行われる外部編集との競合は防げない。登録中の手動編集は避ける。
 
+### 環境別の設定をCLIでWorkerに適用する
+
+1. 対象環境の全機器と既存ボタンを含む完全な正本を用意する。stagingとproductionは別ファイルで管理する。対象Workerと同じSwitchBot資格情報を用い、`--direct register_diy_button --config PATH` で対象環境の正本に追記する。ファイルは `0600`、親ディレクトリは `0700` とする。
+2. 対象アカウントでWorkers Scripts Write権限を持つAPIトークンを環境変数 `CLOUDFLARE_API_TOKEN` に設定する。
+3. デプロイ済みの具体的なWorker名と正本を確認し、`--apply` を指定して適用する。
+
+```sh
+switchbot-ai apply_device_config --account-id YOUR_ACCOUNT_ID \
+  --worker switchbot-ai-staging --environment staging \
+  --config secrets/devices-staging.json --apply
+```
+
+Worker名は指定環境と一致する `-staging` または `-production` で終わる必要がある。API上の対象は `--account-id` と `--worker` の組み合わせで決まる。CLIは送信前に対象と機器・DIYリモコン・DIYボタンの件数および全文置換を表示する。DIYリモコンがないファイルは適用できない。APIは新しいWorkerバージョンを作成し、設定変更を直ちに反映する。[Cloudflare Secret更新API](https://developers.cloudflare.com/api/workers/secrets/methods/update/) · [Workers Secrets](https://developers.cloudflare.com/workers/configuration/secrets/)
+
+`DEVICE_CONFIG` は正本の全文で置き換わる。Secret値は書き込み専用で、CLIは正本が古いか、一部の設定が欠けているかを検出できない。既存項目を保持するには、適用前に正本にすべて含まれていることを確認する。API受付後は対象Workerの `discover_devices` で公開ラベルを確認する。切断などで結果が `unknown` の場合、CLIは再送しない。対象Workerのデプロイ履歴と公開結果を確認してから再適用を判断する。
+
 ### Workerの非公開設定に手動で登録する
 
 1. Workerと同じSwitchBot資格情報を使って `switchbot-ai discover_devices --server https://WORKER/mcp --json` または `switchbot-ai --direct discover_devices --json` を実行する。名前と `model` で対象を特定し、対象の `device`（`dev:…`）をコピーする。

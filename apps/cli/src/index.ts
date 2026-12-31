@@ -3,6 +3,7 @@ import { dirname, join } from 'node:path';
 import { mkdir } from 'node:fs/promises';
 import {
   publicEnvelopeSchema,
+  toolInputSchemas,
   type PublicEnvelope,
 } from '@switchbot-ai/contracts';
 import {
@@ -166,17 +167,22 @@ export async function runCli(
       const command =
         parsed.tool === 'list_devices'
           ? { action: 'list' as const }
-          : {
-              action:
-                parsed.tool === 'get_climate'
-                  ? ('status' as const)
-                  : parsed.tool === 'get_room_light_level'
-                    ? ('lightLevel' as const)
-                    : parsed.tool === 'get_device_status'
-                      ? ('deviceStatus' as const)
-                      : ('off' as const),
-              device: (parsed.input as { device: string }).device,
-            };
+          : parsed.tool === 'set_curtain_position'
+            ? {
+                action: 'setPosition' as const,
+                ...toolInputSchemas.set_curtain_position.parse(parsed.input),
+              }
+            : {
+                action:
+                  parsed.tool === 'get_climate'
+                    ? ('status' as const)
+                    : parsed.tool === 'get_room_light_level'
+                      ? ('lightLevel' as const)
+                      : parsed.tool === 'get_device_status'
+                        ? ('deviceStatus' as const)
+                        : ('off' as const),
+                device: (parsed.input as { device: string }).device,
+              };
       envelope = publicEnvelopeSchema.parse(
         await callRemoteCommand({ ...remoteOptions, command }),
       );

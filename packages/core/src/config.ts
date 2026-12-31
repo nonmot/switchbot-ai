@@ -6,9 +6,27 @@ const deviceIdSchema = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/);
 const privateDeviceSchema = z.discriminatedUnion('kind', [
   z
     .object({
-      kind: z.enum(['hub2', 'hub3', 'curtain3']),
+      kind: z.enum(['hub2', 'hub3']),
       alias: deviceAliasSchema,
       deviceId: deviceIdSchema,
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal('curtain3'),
+      alias: deviceAliasSchema,
+      deviceId: deviceIdSchema,
+      positionControl: z
+        .discriminatedUnion('mode', [
+          z.object({ mode: z.literal('standalone') }).strict(),
+          z
+            .object({
+              mode: z.literal('group'),
+              memberDeviceIds: z.array(deviceIdSchema).min(2).max(100),
+            })
+            .strict(),
+        ])
+        .optional(),
     })
     .strict(),
   z
@@ -41,6 +59,20 @@ export const privateDeviceConfigSchema = z
           code: 'custom',
           message: 'Aliases must differ from all private IDs',
         });
+      }
+      if (
+        device.kind === 'curtain3' &&
+        device.positionControl?.mode === 'group'
+      ) {
+        const members = device.positionControl.memberDeviceIds;
+        if (
+          !members.includes(device.deviceId) ||
+          new Set(members).size !== members.length
+        )
+          ctx.addIssue({
+            code: 'custom',
+            message: 'Invalid configured curtain group',
+          });
       }
       aliases.add(device.alias);
       ids.add(device.deviceId);

@@ -100,28 +100,38 @@ export function createMcpHandler() {
         )
       )
         tools.push('turn_light_off');
+      if (
+        config.devices.some(
+          (device) => device.kind === 'curtain3' && device.positionControl,
+        )
+      )
+        tools.push('set_curtain_position');
       for (const tool of tools) {
+        const control =
+          tool === 'turn_light_off' || tool === 'set_curtain_position';
         server.registerTool(
           tool,
           {
             description:
               tool === 'turn_light_off'
                 ? 'Request dedicated OFF for a confirmed infrared light; physical state remains unverified.'
-                : tool === 'get_climate'
-                  ? 'Read climate from an allowlisted Hub 2 or Hub 3.'
-                  : tool === 'get_room_light_level'
-                    ? 'Read the ambient light level (1–20) from an allowlisted Hub 2.'
-                    : tool === 'get_device_status'
-                      ? 'Read the opening percentage and battery level of an allowlisted Curtain 3.'
-                      : 'List allowlisted device aliases and verified inventory capabilities.',
+                : tool === 'set_curtain_position'
+                  ? 'Request a Curtain 3 opening percentage (0 closed, 100 open). API acceptance leaves actual state unverified.'
+                  : tool === 'get_climate'
+                    ? 'Read climate from an allowlisted Hub 2 or Hub 3.'
+                    : tool === 'get_room_light_level'
+                      ? 'Read the ambient light level (1–20) from an allowlisted Hub 2.'
+                      : tool === 'get_device_status'
+                        ? 'Read the opening percentage and battery level of an allowlisted Curtain 3.'
+                        : 'List allowlisted device aliases and verified inventory capabilities.',
             inputSchema: toolInputSchemas[tool],
             outputSchema: z
               .object({ ok: z.literal(true), result: toolResultSchemas[tool] })
               .strict(),
             annotations: {
-              readOnlyHint: tool !== 'turn_light_off',
-              destructiveHint: tool === 'turn_light_off',
-              idempotentHint: tool !== 'turn_light_off',
+              readOnlyHint: !control,
+              destructiveHint: control,
+              idempotentHint: !control,
               openWorldHint: false,
             },
           },

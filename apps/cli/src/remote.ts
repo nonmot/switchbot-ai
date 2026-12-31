@@ -3,7 +3,11 @@ import {
   toolInputSchemas,
   toolResultSchemas,
 } from '@switchbot-ai/contracts';
-import type { PublicEnvelope, ToolName } from '@switchbot-ai/contracts';
+import type {
+  PublicEnvelope,
+  ToolInputMap,
+  ToolName,
+} from '@switchbot-ai/contracts';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
 import { CallToolResultSchema } from '@modelcontextprotocol/sdk/types.js';
@@ -12,7 +16,21 @@ import type { ConnectionOptions } from './oauth-client.js';
 
 export type RemoteCommand =
   | { action: 'list' | 'discover' }
-  | { action: 'setPlugPower'; device: string; power: 'on' | 'off' }
+  | {
+      action: 'setLightPower' | 'setPlugPower';
+      device: string;
+      power: 'on' | 'off';
+    }
+  | {
+      action: 'adjustLightBrightness';
+      device: string;
+      direction: 'up' | 'down';
+    }
+  | ({ action: 'setTvPower' } & ToolInputMap['set_tv_power'])
+  | ({ action: 'adjustTvVolume' } & ToolInputMap['adjust_tv_volume'])
+  | ({ action: 'adjustTvChannel' } & ToolInputMap['adjust_tv_channel'])
+  | ({ action: 'setTvChannel' } & ToolInputMap['set_tv_channel'])
+  | ({ action: 'pressDiyButton' } & ToolInputMap['press_diy_button'])
   | { action: 'setPosition'; device: string; openPercent: number }
   | {
       action: 'status' | 'lightLevel' | 'deviceStatus' | 'plugPower' | 'off';
@@ -31,12 +49,26 @@ export interface RemoteToolNames {
   discover?: string;
   plugPower?: string;
   setPlugPower?: string;
+  setLightPower?: string;
+  adjustLightBrightness?: string;
+  pressDiyButton?: string;
+  setTvChannel?: string;
+  adjustTvChannel?: string;
+  adjustTvVolume?: string;
+  setTvPower?: string;
 }
 const defaultToolNames = {
   list: 'list_devices',
   discover: 'discover_devices',
   plugPower: 'get_plug_power',
   setPlugPower: 'set_plug_power',
+  setLightPower: 'set_light_power',
+  adjustLightBrightness: 'adjust_light_brightness',
+  setTvPower: 'set_tv_power',
+  adjustTvVolume: 'adjust_tv_volume',
+  adjustTvChannel: 'adjust_tv_channel',
+  setTvChannel: 'set_tv_channel',
+  pressDiyButton: 'press_diy_button',
   status: 'get_climate',
   lightLevel: 'get_room_light_level',
   deviceStatus: 'get_device_status',
@@ -48,7 +80,10 @@ function commandArgs(command: RemoteCommand, deviceArgument = 'device') {
   if (!('device' in command)) return {};
   return {
     [deviceArgument]: command.device,
-    ...(command.action === 'setPlugPower' ? { power: command.power } : {}),
+    ...('button' in command ? { button: command.button } : {}),
+    ...('channel' in command ? { channel: command.channel } : {}),
+    ...('power' in command ? { power: command.power } : {}),
+    ...('direction' in command ? { direction: command.direction } : {}),
     ...(command.action === 'setPosition'
       ? { openPercent: command.openPercent }
       : {}),
@@ -63,12 +98,45 @@ function operationFields(command: RemoteCommand) {
         action: 'set_curtain_position',
         requestedOpenPercent: command.openPercent,
       } as const;
+    case 'setLightPower':
     case 'setPlugPower':
       return {
         device: command.device,
-        action: 'set_plug_power',
+        action: defaultToolNames[command.action],
         requestedPower: command.power,
       } as const;
+    case 'adjustLightBrightness':
+      return {
+        device: command.device,
+        action: 'adjust_light_brightness',
+        requestedDirection: command.direction,
+      } as const;
+    case 'setTvPower':
+      return {
+        device: command.device,
+        action: 'set_tv_power',
+        requestedPower: command.power,
+      } as const;
+    case 'adjustTvVolume':
+      return {
+        device: command.device,
+        action: 'adjust_tv_volume',
+        requestedDirection: command.direction,
+      } as const;
+    case 'adjustTvChannel':
+      return {
+        device: command.device,
+        action: 'adjust_tv_channel',
+        requestedDirection: command.direction,
+      } as const;
+    case 'setTvChannel':
+      return {
+        device: command.device,
+        action: 'set_tv_channel',
+        requestedChannel: command.channel,
+      } as const;
+    case 'pressDiyButton':
+      return { device: command.device, action: 'press_diy_button' } as const;
     case 'off':
       return { device: command.device, action: 'turn_light_off' } as const;
     default:

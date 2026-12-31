@@ -1,4 +1,8 @@
-import type { PublicErrorCode, Scope } from '@switchbot-ai/contracts';
+import type {
+  PublicErrorCode,
+  Scope,
+  ToolInputMap,
+} from '@switchbot-ai/contracts';
 
 export interface Principal {
   subject: string;
@@ -59,7 +63,9 @@ export type CommandOutcome =
 export interface SwitchBotPort {
   deviceReference(
     deviceId: string,
-    curtainMembers?: readonly string[],
+    context?:
+      | readonly string[]
+      | Pick<Inventory['infrared'][number], 'hubDeviceId' | 'remoteType'>,
   ): Promise<string>;
   getPlugPower(deviceId: string): Promise<PlugPowerReading>;
   setPlugPower(
@@ -73,6 +79,31 @@ export interface SwitchBotPort {
   ): Promise<HubClimateReading>;
   getHubLightLevel(deviceId: string): Promise<HubLightReading>;
   getCurtainStatus(deviceId: string): Promise<CurtainStatusReading>;
+  setLightPower(
+    deviceId: string,
+    power: ToolInputMap['set_light_power']['power'],
+  ): Promise<CommandOutcome>;
+  adjustLightBrightness(
+    deviceId: string,
+    direction: ToolInputMap['adjust_light_brightness']['direction'],
+  ): Promise<CommandOutcome>;
+  setTvPower(
+    deviceId: string,
+    power: ToolInputMap['set_tv_power']['power'],
+  ): Promise<CommandOutcome>;
+  adjustTvVolume(
+    deviceId: string,
+    direction: ToolInputMap['adjust_tv_volume']['direction'],
+  ): Promise<CommandOutcome>;
+  adjustTvChannel(
+    deviceId: string,
+    direction: ToolInputMap['adjust_tv_channel']['direction'],
+  ): Promise<CommandOutcome>;
+  setTvChannel(
+    deviceId: string,
+    channel: ToolInputMap['set_tv_channel']['channel'],
+  ): Promise<CommandOutcome>;
+  pressDiyButton(deviceId: string, command: string): Promise<CommandOutcome>;
   turnLightOff(deviceId: string): Promise<CommandOutcome>;
   setCurtainPosition(
     deviceId: string,

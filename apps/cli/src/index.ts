@@ -63,6 +63,35 @@ function toRemoteCommand(tool: ToolName, input: unknown): RemoteCommand {
       return { action: 'setPosition', ...toolInputSchemas[tool].parse(input) };
     case 'set_plug_power':
       return { action: 'setPlugPower', ...toolInputSchemas[tool].parse(input) };
+    case 'set_light_power':
+      return {
+        action: 'setLightPower',
+        ...toolInputSchemas[tool].parse(input),
+      };
+    case 'adjust_light_brightness':
+      return {
+        action: 'adjustLightBrightness',
+        ...toolInputSchemas[tool].parse(input),
+      };
+    case 'set_tv_power':
+      return { action: 'setTvPower', ...toolInputSchemas[tool].parse(input) };
+    case 'adjust_tv_volume':
+      return {
+        action: 'adjustTvVolume',
+        ...toolInputSchemas[tool].parse(input),
+      };
+    case 'adjust_tv_channel':
+      return {
+        action: 'adjustTvChannel',
+        ...toolInputSchemas[tool].parse(input),
+      };
+    case 'set_tv_channel':
+      return { action: 'setTvChannel', ...toolInputSchemas[tool].parse(input) };
+    case 'press_diy_button':
+      return {
+        action: 'pressDiyButton',
+        ...toolInputSchemas[tool].parse(input),
+      };
     case 'get_plug_power':
       return { action: 'plugPower', ...toolInputSchemas[tool].parse(input) };
     case 'get_climate':

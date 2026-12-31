@@ -11,14 +11,24 @@ export type FoundationStatus = z.infer<typeof foundationStatusSchema>;
 export const deviceAliasSchema = z.string().regex(/^[a-z][a-z0-9_-]{0,47}$/);
 export const deviceReferenceSchema = z.string().regex(/^dev:[a-f0-9]{40}$/);
 const deviceTargetSchema = z.union([deviceAliasSchema, deviceReferenceSchema]);
+const brightnessDirectionSchema = z.enum(['up', 'down']);
 const powerSchema = z.enum(['on', 'off']);
 export const scopeSchema = z.enum(['devices:read', 'devices:control']);
 export type Scope = z.infer<typeof scopeSchema>;
 const percentSchema = z.number().int().min(0).max(100);
-const actionSchema = z.enum([
+export const diyButtonLabelSchema = deviceAliasSchema;
+const tvChannelSchema = z.number().int().min(1).max(Number.MAX_SAFE_INTEGER);
+export const controlToolNameSchema = z.enum([
   'turn_light_off',
   'set_curtain_position',
   'set_plug_power',
+  'set_light_power',
+  'set_tv_power',
+  'adjust_tv_volume',
+  'adjust_tv_channel',
+  'set_tv_channel',
+  'press_diy_button',
+  'adjust_light_brightness',
 ]);
 export const toolNameSchema = z.enum([
   'list_devices',
@@ -27,7 +37,7 @@ export const toolNameSchema = z.enum([
   'get_climate',
   'get_room_light_level',
   'get_device_status',
-  ...actionSchema.options,
+  ...controlToolNameSchema.options,
 ]);
 export type ToolName = z.infer<typeof toolNameSchema>;
 
@@ -37,6 +47,36 @@ export const toolInputSchemas = {
   get_plug_power: z.object({ device: deviceReferenceSchema }).strict(),
   set_plug_power: z
     .object({ device: deviceReferenceSchema, power: powerSchema })
+    .strict(),
+  set_light_power: z
+    .object({ device: deviceReferenceSchema, power: powerSchema })
+    .strict(),
+  adjust_light_brightness: z
+    .object({
+      device: deviceReferenceSchema,
+      direction: brightnessDirectionSchema,
+    })
+    .strict(),
+  set_tv_power: z
+    .object({ device: deviceReferenceSchema, power: powerSchema })
+    .strict(),
+  adjust_tv_volume: z
+    .object({
+      device: deviceReferenceSchema,
+      direction: brightnessDirectionSchema,
+    })
+    .strict(),
+  adjust_tv_channel: z
+    .object({
+      device: deviceReferenceSchema,
+      direction: brightnessDirectionSchema,
+    })
+    .strict(),
+  set_tv_channel: z
+    .object({ device: deviceReferenceSchema, channel: tvChannelSchema })
+    .strict(),
+  press_diy_button: z
+    .object({ device: deviceReferenceSchema, button: deviceReferenceSchema })
     .strict(),
   get_climate: z.object({ device: deviceTargetSchema }).strict(),
   get_room_light_level: z.object({ device: deviceTargetSchema }).strict(),
@@ -152,8 +192,26 @@ export const discoveryResultSchema = z
               'set_curtain_position',
               'get_plug_power',
               'set_plug_power',
+              'set_light_power',
+              'adjust_light_brightness',
+              'press_diy_button',
+              'set_tv_channel',
+              'adjust_tv_channel',
+              'adjust_tv_volume',
+              'set_tv_power',
             ]),
           ),
+          buttons: z
+            .array(
+              z
+                .object({
+                  label: diyButtonLabelSchema,
+                  reference: deviceReferenceSchema,
+                })
+                .strict(),
+            )
+            .min(1)
+            .optional(),
           availability: z.enum([
             'supported',
             'unsupported',
@@ -229,10 +287,51 @@ const plugOperationResultSchema = operationResultFor({
   action: z.literal('set_plug_power'),
   requestedPower: powerSchema,
 });
+const lightPowerOperationResultSchema = operationResultFor({
+  device: deviceReferenceSchema,
+  action: z.literal('set_light_power'),
+  requestedPower: powerSchema,
+});
+const lightBrightnessOperationResultSchema = operationResultFor({
+  device: deviceReferenceSchema,
+  action: z.literal('adjust_light_brightness'),
+  requestedDirection: brightnessDirectionSchema,
+});
+const setTvPowerResultSchema = operationResultFor({
+  device: deviceReferenceSchema,
+  action: z.literal('set_tv_power'),
+  requestedPower: powerSchema,
+});
+const adjustTvVolumeResultSchema = operationResultFor({
+  device: deviceReferenceSchema,
+  action: z.literal('adjust_tv_volume'),
+  requestedDirection: brightnessDirectionSchema,
+});
+const adjustTvChannelResultSchema = operationResultFor({
+  device: deviceReferenceSchema,
+  action: z.literal('adjust_tv_channel'),
+  requestedDirection: brightnessDirectionSchema,
+});
+const setTvChannelResultSchema = operationResultFor({
+  device: deviceReferenceSchema,
+  action: z.literal('set_tv_channel'),
+  requestedChannel: tvChannelSchema,
+});
+const pressDiyButtonResultSchema = operationResultFor({
+  device: deviceReferenceSchema,
+  action: z.literal('press_diy_button'),
+});
 export const operationResultSchema = z.union([
   lightOperationResultSchema,
   curtainOperationResultSchema,
   plugOperationResultSchema,
+  lightPowerOperationResultSchema,
+  lightBrightnessOperationResultSchema,
+  pressDiyButtonResultSchema,
+  setTvChannelResultSchema,
+  adjustTvChannelResultSchema,
+  adjustTvVolumeResultSchema,
+  setTvPowerResultSchema,
 ]);
 export type OperationResult = z.infer<typeof operationResultSchema>;
 export const toolResultSchemas = {
@@ -240,6 +339,13 @@ export const toolResultSchemas = {
   discover_devices: discoveryResultSchema,
   get_plug_power: plugPowerResultSchema,
   set_plug_power: plugOperationResultSchema,
+  set_light_power: lightPowerOperationResultSchema,
+  adjust_light_brightness: lightBrightnessOperationResultSchema,
+  set_tv_power: setTvPowerResultSchema,
+  adjust_tv_volume: adjustTvVolumeResultSchema,
+  adjust_tv_channel: adjustTvChannelResultSchema,
+  set_tv_channel: setTvChannelResultSchema,
+  press_diy_button: pressDiyButtonResultSchema,
   get_climate: climateResultSchema,
   get_room_light_level: roomLightLevelResultSchema,
   get_device_status: deviceStatusResultSchema,

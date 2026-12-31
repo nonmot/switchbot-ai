@@ -18,6 +18,7 @@ import {
   type ToolResultMap,
 } from '@switchbot-ai/contracts';
 import {
+  diyRemoteTypeSchema,
   parsePrivateDeviceConfig,
   type PrivateDevice,
   type PrivateDeviceConfig,
@@ -125,6 +126,30 @@ function discoveredPositionControl(
     : undefined;
 }
 
+const infraredHubTypes = new Set([
+  'Hub',
+  'Hub Plus',
+  'Hub Mini',
+  'Hub 2',
+  'Hub 3',
+]);
+
+function hasInfraredParent(
+  row: Inventory['infrared'][number],
+  inventory: Inventory,
+): boolean {
+  const parents = inventory.physical.filter(
+    (parent) => parent.deviceId === row.hubDeviceId,
+  );
+  const [parent] = parents;
+  return (
+    parents.length === 1 &&
+    parent !== undefined &&
+    infraredHubTypes.has(parent.deviceType) &&
+    !inventory.infrared.some((entry) => entry.deviceId === row.hubDeviceId)
+  );
+}
+
 function capabilitiesFor(
   row: PhysicalDevice,
   positionControl: PositionControl | undefined,
@@ -189,14 +214,15 @@ async function runOperation<
     OperationResult,
     'device' | 'action' | 'actualState' | 'stateVerified'
   >,
+  Target,
 >(
   base: T,
-  preflight: () => Promise<string>,
-  dispatch: (id: string) => Promise<CommandOutcome>,
+  preflight: () => Promise<Target>,
+  dispatch: (target: Target) => Promise<CommandOutcome>,
 ): Promise<T & CommandOutcome> {
-  let deviceId: string;
+  let target: Target;
   try {
-    deviceId = await preflight();
+    target = await preflight();
   } catch (error) {
     return {
       ...base,
@@ -207,7 +233,7 @@ async function runOperation<
   }
   // The adapter owns uncertainty after invoking fetch. Do not retry or fall back.
   try {
-    return { ...base, ...(await dispatch(deviceId)) };
+    return { ...base, ...(await dispatch(target)) };
   } catch {
     return {
       ...base,
@@ -312,7 +338,10 @@ export function createDeviceService(input: unknown, port: SwitchBotPort) {
                 ? [row.deviceId]
                 : undefined;
           const reference = deviceReferenceSchema.parse(
-            await port.deviceReference(row.deviceId, members),
+            await port.deviceReference(
+              row.deviceId,
+              source === 'infrared' ? row : members,
+            ),
           );
           return { ...entry, reference, positionControl };
         }),
@@ -325,7 +354,12 @@ export function createDeviceService(input: unknown, port: SwitchBotPort) {
       referenced.push(...batch);
     }
     return {
-      privateIds,
+      redact(value: string) {
+        const lower = value.toLowerCase();
+        return [...privateIds].some((fragment) => lower.includes(fragment))
+          ? undefined
+          : value;
+      },
       entries: referenced.map((entry) => ({
         ...entry,
         collision:
@@ -338,11 +372,15 @@ export function createDeviceService(input: unknown, port: SwitchBotPort) {
 
   async function resolveDiscovered(reference: string) {
     const inventory = await port.listInventory();
-    const match = (await inventoryReferences(inventory)).entries.find(
-      (entry) => entry.reference === reference,
-    );
+    const { entries, redact } = await inventoryReferences(inventory);
+    const match = entries.find((entry) => entry.reference === reference);
     if (!match) throw new AppError('unknown_device');
     if (match.collision) throw new AppError('duplicate_device');
+    return { inventory, match, redact };
+  }
+
+  async function resolveDiscoveredPhysical(reference: string) {
+    const { inventory, match } = await resolveDiscovered(reference);
     if (match.source !== 'physical')
       throw new AppError('unsupported_operation');
     return {
@@ -359,7 +397,7 @@ export function createDeviceService(input: unknown, port: SwitchBotPort) {
   ) {
     if (deviceReferenceSchema.safeParse(alias).success) {
       const { row, inventory, positionControl } =
-        await resolveDiscovered(alias);
+        await resolveDiscoveredPhysical(alias);
       return {
         deviceId: row.deviceId,
         deviceType: row.deviceType,
@@ -383,8 +421,89 @@ export function createDeviceService(input: unknown, port: SwitchBotPort) {
     };
   }
 
+  async function infraredTarget(
+    principal: Principal,
+    reference: string,
+    matchesType: (type: string) => boolean,
+  ) {
+    authorize(principal, 'devices:control');
+    const { inventory, match, redact } = await resolveDiscovered(reference);
+    if (match.source !== 'infrared' || !matchesType(match.row.remoteType))
+      throw new AppError('unsupported_operation');
+    if (!hasInfraredParent(match.row, inventory))
+      throw new AppError('parent_mismatch');
+    return { row: match.row, redact };
+  }
+
+  function configuredButtons(reference: string, remoteType: string) {
+    return (
+      config.diyRemotes?.find(
+        (remote) =>
+          remote.device === reference && remote.remoteType === remoteType,
+      )?.buttons ?? []
+    );
+  }
+
+  async function publicDiyButtons(
+    device: string,
+    remoteType: string,
+    redact: (value: string) => string | undefined,
+  ) {
+    const buttons = [];
+    for (const entry of configuredButtons(device, remoteType)) {
+      if (redact(entry.label) === undefined) continue;
+      const reference = deviceReferenceSchema.parse(
+        await port.deviceReference(
+          JSON.stringify([
+            'switchbot-ai/diy-button/v1',
+            device,
+            entry.label,
+            entry.command,
+          ]),
+        ),
+      );
+      buttons.push({ ...entry, reference });
+    }
+    return buttons;
+  }
+
+  async function lightTarget(
+    principal: Principal,
+    reference: string,
+    power?: 'on' | 'off',
+  ): Promise<string> {
+    const { row } = await infraredTarget(
+      principal,
+      reference,
+      (type) => type === 'Light',
+    );
+    if (
+      power === 'off' &&
+      config.devices.some(
+        (device) =>
+          device.kind === 'ir-light' &&
+          device.deviceId === row.deviceId &&
+          !device.dedicatedOffConfirmed,
+      )
+    )
+      throw new AppError('unsupported_operation');
+    return row.deviceId;
+  }
+
+  async function tvTarget(
+    principal: Principal,
+    reference: string,
+  ): Promise<string> {
+    const { row } = await infraredTarget(
+      principal,
+      reference,
+      (type) => type === 'TV',
+    );
+    return row.deviceId;
+  }
+
   async function plugTarget(reference: string): Promise<string> {
-    const { row } = await resolveDiscovered(reference);
+    const { row } = await resolveDiscoveredPhysical(reference);
     if (row.deviceType !== 'Plug Mini (JP)')
       throw new AppError('unsupported_operation');
     return row.deviceId;
@@ -430,36 +549,71 @@ export function createDeviceService(input: unknown, port: SwitchBotPort) {
         throw new AppError('invalid_input');
       authorize(principal, 'devices:read');
       const inventory = await port.listInventory();
-      const { privateIds, entries } = await inventoryReferences(inventory);
-      const redact = (value: string) => {
-        const lower = value.toLowerCase();
-        // Omit the entire field if an identifier is embedded anywhere in it.
-        return [...privateIds].some((id) => lower.includes(id))
-          ? undefined
-          : value;
-      };
+      const { redact, entries } = await inventoryReferences(inventory);
       return {
-        discoveredDevices: entries.map(
-          ({ row, source, model, reference, collision, positionControl }) => {
-            const name =
-              row.deviceName === undefined ? undefined : redact(row.deviceName);
-            const capabilities =
-              source === 'physical' && !collision
-                ? capabilitiesFor(row, positionControl)
-                : [];
-            return {
-              device: collision ? null : reference,
+        discoveredDevices: await Promise.all(
+          entries.map(
+            async ({
+              row,
               source,
-              model: redact(model) ?? '[redacted]',
-              ...(name === undefined ? {} : { name }),
-              capabilities,
-              availability: collision
-                ? 'duplicate_device'
-                : capabilities.length
-                  ? 'supported'
-                  : 'unsupported',
-            };
-          },
+              model,
+              reference,
+              collision,
+              positionControl,
+            }) => {
+              const displayName =
+                row.deviceName === undefined
+                  ? undefined
+                  : redact(row.deviceName);
+              const name =
+                source === 'infrared' &&
+                displayName !== undefined &&
+                configuredButtons(reference, row.remoteType).some(
+                  ({ command }) =>
+                    displayName
+                      .toLowerCase()
+                      .includes(command.trim().toLowerCase()),
+                )
+                  ? undefined
+                  : displayName;
+              const hasParent =
+                !collision &&
+                source === 'infrared' &&
+                hasInfraredParent(row, inventory);
+              const buttons = hasParent
+                ? (
+                    await publicDiyButtons(reference, row.remoteType, redact)
+                  ).map(({ label, reference }) => ({ label, reference }))
+                : [];
+              let capabilities: DiscoveryResult['discoveredDevices'][number]['capabilities'] =
+                [];
+              if (!collision && source === 'physical')
+                capabilities = capabilitiesFor(row, positionControl);
+              if (hasParent && row.remoteType === 'Light')
+                capabilities = ['set_light_power', 'adjust_light_brightness'];
+              if (hasParent && row.remoteType === 'TV')
+                capabilities = [
+                  'set_tv_power',
+                  'adjust_tv_volume',
+                  'adjust_tv_channel',
+                  'set_tv_channel',
+                ];
+              if (buttons.length) capabilities = ['press_diy_button'];
+              return {
+                device: collision ? null : reference,
+                source,
+                model: redact(model) ?? '[redacted]',
+                ...(name === undefined ? {} : { name }),
+                capabilities,
+                ...(buttons.length ? { buttons } : {}),
+                availability: collision
+                  ? 'duplicate_device'
+                  : capabilities.length
+                    ? 'supported'
+                    : 'unsupported',
+              };
+            },
+          ),
         ),
       };
     },
@@ -572,6 +726,150 @@ export function createDeviceService(input: unknown, port: SwitchBotPort) {
       if (!result.success) throw new AppError('invalid_response');
       return result.data;
     },
+    async setLightPower(
+      principal: Principal,
+      input: unknown,
+    ): Promise<ToolResultMap['set_light_power']> {
+      const parsed = toolInputSchemas.set_light_power.safeParse(input);
+      if (!parsed.success) throw new AppError('invalid_input');
+      const { device, power } = parsed.data;
+      return runOperation(
+        {
+          device,
+          action: 'set_light_power',
+          requestedPower: power,
+          actualState: 'unknown',
+          stateVerified: false,
+        },
+        () => lightTarget(principal, device, power),
+        (id) => port.setLightPower(id, power),
+      );
+    },
+    async adjustLightBrightness(
+      principal: Principal,
+      input: unknown,
+    ): Promise<ToolResultMap['adjust_light_brightness']> {
+      const parsed = toolInputSchemas.adjust_light_brightness.safeParse(input);
+      if (!parsed.success) throw new AppError('invalid_input');
+      const { device, direction } = parsed.data;
+      return runOperation(
+        {
+          device,
+          action: 'adjust_light_brightness',
+          requestedDirection: direction,
+          actualState: 'unknown',
+          stateVerified: false,
+        },
+        () => lightTarget(principal, device),
+        (id) => port.adjustLightBrightness(id, direction),
+      );
+    },
+    async setTvPower(
+      principal: Principal,
+      input: unknown,
+    ): Promise<ToolResultMap['set_tv_power']> {
+      const parsed = toolInputSchemas.set_tv_power.safeParse(input);
+      if (!parsed.success) throw new AppError('invalid_input');
+      const { device, power } = parsed.data;
+      return runOperation(
+        {
+          device,
+          action: 'set_tv_power',
+          requestedPower: power,
+          actualState: 'unknown',
+          stateVerified: false,
+        },
+        () => tvTarget(principal, device),
+        (id) => port.setTvPower(id, power),
+      );
+    },
+    async adjustTvVolume(
+      principal: Principal,
+      input: unknown,
+    ): Promise<ToolResultMap['adjust_tv_volume']> {
+      const parsed = toolInputSchemas.adjust_tv_volume.safeParse(input);
+      if (!parsed.success) throw new AppError('invalid_input');
+      const { device, direction } = parsed.data;
+      return runOperation(
+        {
+          device,
+          action: 'adjust_tv_volume',
+          requestedDirection: direction,
+          actualState: 'unknown',
+          stateVerified: false,
+        },
+        () => tvTarget(principal, device),
+        (id) => port.adjustTvVolume(id, direction),
+      );
+    },
+    async adjustTvChannel(
+      principal: Principal,
+      input: unknown,
+    ): Promise<ToolResultMap['adjust_tv_channel']> {
+      const parsed = toolInputSchemas.adjust_tv_channel.safeParse(input);
+      if (!parsed.success) throw new AppError('invalid_input');
+      const { device, direction } = parsed.data;
+      return runOperation(
+        {
+          device,
+          action: 'adjust_tv_channel',
+          requestedDirection: direction,
+          actualState: 'unknown',
+          stateVerified: false,
+        },
+        () => tvTarget(principal, device),
+        (id) => port.adjustTvChannel(id, direction),
+      );
+    },
+    async setTvChannel(
+      principal: Principal,
+      input: unknown,
+    ): Promise<ToolResultMap['set_tv_channel']> {
+      const parsed = toolInputSchemas.set_tv_channel.safeParse(input);
+      if (!parsed.success) throw new AppError('invalid_input');
+      const { device, channel } = parsed.data;
+      return runOperation(
+        {
+          device,
+          action: 'set_tv_channel',
+          requestedChannel: channel,
+          actualState: 'unknown',
+          stateVerified: false,
+        },
+        () => tvTarget(principal, device),
+        (id) => port.setTvChannel(id, channel),
+      );
+    },
+    async pressDiyButton(
+      principal: Principal,
+      input: unknown,
+    ): Promise<ToolResultMap['press_diy_button']> {
+      const parsed = toolInputSchemas.press_diy_button.safeParse(input);
+      if (!parsed.success) throw new AppError('invalid_input');
+      const { device, button: buttonReference } = parsed.data;
+      return runOperation(
+        {
+          device,
+          action: 'press_diy_button',
+          actualState: 'unknown',
+          stateVerified: false,
+        },
+        async () => {
+          const { row, redact } = await infraredTarget(
+            principal,
+            device,
+            (type) => diyRemoteTypeSchema.safeParse(type).success,
+          );
+          const matches = (
+            await publicDiyButtons(device, row.remoteType, redact)
+          ).filter(({ reference }) => reference === buttonReference);
+          const button = matches.length === 1 ? matches[0] : undefined;
+          if (!button) throw new AppError('unsupported_operation');
+          return { id: row.deviceId, command: button.command };
+        },
+        ({ id, command }) => port.pressDiyButton(id, command),
+      );
+    },
     async turnLightOff(
       principal: Principal,
       input: unknown,
@@ -656,6 +954,13 @@ export async function executeTool<K extends ToolName>(
     get_climate: service.getClimate,
     get_room_light_level: service.getRoomLightLevel,
     get_device_status: service.getDeviceStatus,
+    set_light_power: service.setLightPower,
+    adjust_light_brightness: service.adjustLightBrightness,
+    set_tv_power: service.setTvPower,
+    adjust_tv_volume: service.adjustTvVolume,
+    adjust_tv_channel: service.adjustTvChannel,
+    set_tv_channel: service.setTvChannel,
+    press_diy_button: service.pressDiyButton,
     turn_light_off: service.turnLightOff,
     set_curtain_position: service.setCurtainPosition,
   } satisfies {

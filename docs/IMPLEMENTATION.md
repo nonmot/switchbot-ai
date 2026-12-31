@@ -146,4 +146,12 @@ Node.js 24.14.0・pnpm 10.34.9で `pnpm run check` が成功した。単体403�
 - `discover_devices` で現在の物理機器と赤外線リモコンを列挙する。固定別名は既存の `list_devices` と操作条件を維持する。公開参照は最新一覧で再計算し、重複や衝突を拒否する。表示情報は機器ID、親Hub ID、CurtainメンバーIDを含む場合に伏せる。
 - Hub 2／Hub 3とCurtain 3の既存読み取りを公開参照から利用できる。Curtainの開度操作は代表と全メンバーの構成・校正を検証する。参照を構成に結び付け、組み替え前の参照による送信を防ぐ。
 - Plug Mini (JP)はMCPとdirect／remote CLIから電源状態を読み取れる。ON／OFFは `devices:control` を要求し、API受付と実状態を区別する。POSTの自動再送は行わない。
-- 実機状態との照合、実機コマンド、リモートCIは未実施。照明の拡張とTV／DIYは次のPRで扱う。
+- Node.js 24.14.0／pnpm 10.34.9で型検査、単体408件、Workers結合86件、CLI結合2件が通過。CLI結合では新機能を第2 OAuthクライアントと別の接続元IPで検証し、既存の認可・レート制限を維持した。
+- PR #12 のCI全4件が成功した。直接CLIでは実機一覧11件とPlug Mini (JP)の電源状態 `off` を取得した。実機への操作コマンドは送信していない。
+
+## PR2の通常IR照明
+
+- `discover_devices` に電源と明るさの操作能力を追加し、MCPとdirect／remote CLIで型付き入力を受け付ける。操作前に `devices:control` と最新一覧の親Hubを検証する。HMACの入力に機器ID・親Hub ID・赤外線種別を含める。
+- モックで標準4コマンド、親Hubの不在・重複・種別不一致、親Hub付け替え後に旧参照から操作POSTが送信されないこと、専用OFFの未確認設定が公開参照にも適用されること、リモート応答喪失時の再送防止を確認した。
+- API受付後も実状態は `unknown`。実機操作とリモートCIは未実施。TVとDIYはPR3で扱う。
+- Node.js 24.14.0／pnpm 10.34.9で、ローカル待ち受けを許可して `pnpm run check` が成功した。単体415件、Workers結合87件、CLI結合2件、tooling 12件、Wrangler dry-run、CLI pack検査が通過した。

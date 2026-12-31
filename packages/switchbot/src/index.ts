@@ -219,6 +219,24 @@ export interface SwitchBotClientOptions {
   timeoutMs?: number;
   maxResponseBytes?: number;
 }
+type CommandBody =
+  | {
+      command:
+        | 'turnOn'
+        | 'turnOff'
+        | 'setPosition'
+        | 'brightnessUp'
+        | 'brightnessDown'
+        | 'volumeAdd'
+        | 'volumeSub'
+        | 'channelAdd'
+        | 'channelSub'
+        | 'SetChannel';
+      parameter: string;
+      commandType?: 'command';
+    }
+  | { command: string; parameter: 'default'; commandType: 'customize' };
+
 export function createSwitchBotClient(
   input: unknown,
   options: SwitchBotClientOptions = {},
@@ -241,10 +259,7 @@ export function createSwitchBotClient(
 
   async function request(
     path: string,
-    command?: {
-      command: 'turnOn' | 'turnOff' | 'setPosition';
-      parameter: string;
-    },
+    command?: CommandBody,
     onInvoke: () => void = () => undefined,
   ): Promise<{ status: number; data: unknown }> {
     const controller = new AbortController();
@@ -344,7 +359,7 @@ export function createSwitchBotClient(
   }
   let referenceKey: Promise<CryptoKey> | undefined;
   const client: SwitchBotPort = {
-    async deviceReference(deviceId, curtainMembers) {
+    async deviceReference(deviceId, context) {
       const encoder = new TextEncoder();
       referenceKey ??= crypto.subtle.importKey(
         'raw',
@@ -353,16 +368,19 @@ export function createSwitchBotClient(
         false,
         ['sign'],
       );
+      const payload =
+        context && 'remoteType' in context
+          ? [
+              'switchbot-ai/infrared-reference/v1',
+              context.hubDeviceId,
+              context.remoteType,
+              deviceId,
+            ]
+          : ['switchbot-ai/device-reference/v1', deviceId, context];
       const digest = await crypto.subtle.sign(
         'HMAC',
         await referenceKey,
-        encoder.encode(
-          JSON.stringify([
-            'switchbot-ai/device-reference/v1',
-            deviceId,
-            curtainMembers,
-          ]),
-        ),
+        encoder.encode(JSON.stringify(payload)),
       );
       return (
         'dev:' +
@@ -405,6 +423,49 @@ export function createSwitchBotClient(
     getCurtainStatus(deviceId: string) {
       return readDeviceStatus(deviceId, 'Curtain3', curtainStatusSchema);
     },
+    setLightPower(deviceId, power) {
+      return sendCommand(deviceId, {
+        command: power === 'on' ? 'turnOn' : 'turnOff',
+        parameter: 'default',
+      });
+    },
+    adjustLightBrightness(deviceId, direction) {
+      return sendCommand(deviceId, {
+        command: direction === 'up' ? 'brightnessUp' : 'brightnessDown',
+        parameter: 'default',
+      });
+    },
+    setTvPower(deviceId, power) {
+      return sendCommand(deviceId, {
+        command: power === 'on' ? 'turnOn' : 'turnOff',
+        parameter: 'default',
+      });
+    },
+    adjustTvVolume(deviceId, direction) {
+      return sendCommand(deviceId, {
+        command: direction === 'up' ? 'volumeAdd' : 'volumeSub',
+        parameter: 'default',
+      });
+    },
+    adjustTvChannel(deviceId, direction) {
+      return sendCommand(deviceId, {
+        command: direction === 'up' ? 'channelAdd' : 'channelSub',
+        parameter: 'default',
+      });
+    },
+    setTvChannel(deviceId, channel) {
+      return sendCommand(deviceId, {
+        command: 'SetChannel',
+        parameter: String(channel),
+      });
+    },
+    pressDiyButton(deviceId, command) {
+      return sendCommand(deviceId, {
+        command,
+        commandType: 'customize',
+        parameter: 'default',
+      });
+    },
     turnLightOff(deviceId) {
       return sendCommand(deviceId, {
         command: 'turnOff',
@@ -431,10 +492,7 @@ export function createSwitchBotClient(
 
   async function sendCommand(
     deviceId: string,
-    command: {
-      command: 'turnOn' | 'turnOff' | 'setPosition';
-      parameter: string;
-    },
+    command: CommandBody,
   ): Promise<CommandOutcome> {
     if (!privateDeviceIdSchema.safeParse(deviceId).success)
       return {

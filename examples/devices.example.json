@@ -8,5 +8,17 @@
       "hubAlias": "living-hub",
       "dedicatedOffConfirmed": false
     }
+  ],
+  "diyRemotes": [
+    {
+      "device": "dev:0000000000000000000000000000000000000000",
+      "remoteType": "DIY Light",
+      "buttons": [
+        {
+          "label": "replace-with-your-label",
+          "command": "REPLACE_WITH_EXACT_SWITCHBOT_APP_BUTTON_NAME"
+        }
+      ]
+    }
   ]
 }

@@ -41,7 +41,7 @@ export function formatHuman(envelope: PublicEnvelope): string {
       result.discoveredDevices
         .map(
           (device) =>
-            `${device.device ?? '(unavailable)'} (${device.source}, ${JSON.stringify(device.model)})${device.name === undefined ? '' : ` ${JSON.stringify(device.name)}`}: ${device.capabilities.join(', ') || device.availability}`,
+            `${device.device ?? '(unavailable)'} (${device.source}, ${JSON.stringify(device.model)})${device.name === undefined ? '' : ` ${JSON.stringify(device.name)}`}: ${device.capabilities.join(', ') || device.availability}${device.buttons ? ` (buttons: ${device.buttons.map(({ label, reference }) => `${label}=${reference}`).join(', ')})` : ''}`,
         )
         .join('\n') || 'No devices found.'
     );
@@ -60,7 +60,9 @@ export function formatHuman(envelope: PublicEnvelope): string {
         ? ` (requested ${result.requestedPower})`
         : 'requestedDirection' in result
           ? ` (requested ${result.requestedDirection})`
-          : '';
+          : 'requestedChannel' in result
+            ? ` (requested channel ${result.requestedChannel})`
+            : '';
   const prefix = `${result.device} ${result.action}${request}: `;
   if (result.status === 'accepted')
     return `${prefix}API accepted; actual state unverified.`;

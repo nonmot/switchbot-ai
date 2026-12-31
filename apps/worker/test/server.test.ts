@@ -416,6 +416,11 @@ describe('official MCP client through authenticated Worker', () => {
           'set_plug_power',
           'set_light_power',
           'adjust_light_brightness',
+          'set_tv_power',
+          'adjust_tv_volume',
+          'adjust_tv_channel',
+          'set_tv_channel',
+          'press_diy_button',
           'turn_light_off',
           'set_curtain_position',
         ]);
@@ -637,6 +642,11 @@ describe('official MCP client through authenticated Worker', () => {
           'set_plug_power',
           'set_light_power',
           'adjust_light_brightness',
+          'set_tv_power',
+          'adjust_tv_volume',
+          'adjust_tv_channel',
+          'set_tv_channel',
+          'press_diy_button',
           'set_curtain_position',
         ],
       );

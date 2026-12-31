@@ -219,6 +219,24 @@ export interface SwitchBotClientOptions {
   timeoutMs?: number;
   maxResponseBytes?: number;
 }
+type CommandBody =
+  | {
+      command:
+        | 'turnOn'
+        | 'turnOff'
+        | 'setPosition'
+        | 'brightnessUp'
+        | 'brightnessDown'
+        | 'volumeAdd'
+        | 'volumeSub'
+        | 'channelAdd'
+        | 'channelSub'
+        | 'SetChannel';
+      parameter: string;
+      commandType?: 'command';
+    }
+  | { command: string; parameter: 'default'; commandType: 'customize' };
+
 export function createSwitchBotClient(
   input: unknown,
   options: SwitchBotClientOptions = {},
@@ -241,15 +259,7 @@ export function createSwitchBotClient(
 
   async function request(
     path: string,
-    command?: {
-      command:
-        | 'turnOn'
-        | 'turnOff'
-        | 'setPosition'
-        | 'brightnessUp'
-        | 'brightnessDown';
-      parameter: string;
-    },
+    command?: CommandBody,
     onInvoke: () => void = () => undefined,
   ): Promise<{ status: number; data: unknown }> {
     const controller = new AbortController();
@@ -425,6 +435,37 @@ export function createSwitchBotClient(
         parameter: 'default',
       });
     },
+    setTvPower(deviceId, power) {
+      return sendCommand(deviceId, {
+        command: power === 'on' ? 'turnOn' : 'turnOff',
+        parameter: 'default',
+      });
+    },
+    adjustTvVolume(deviceId, direction) {
+      return sendCommand(deviceId, {
+        command: direction === 'up' ? 'volumeAdd' : 'volumeSub',
+        parameter: 'default',
+      });
+    },
+    adjustTvChannel(deviceId, direction) {
+      return sendCommand(deviceId, {
+        command: direction === 'up' ? 'channelAdd' : 'channelSub',
+        parameter: 'default',
+      });
+    },
+    setTvChannel(deviceId, channel) {
+      return sendCommand(deviceId, {
+        command: 'SetChannel',
+        parameter: String(channel),
+      });
+    },
+    pressDiyButton(deviceId, command) {
+      return sendCommand(deviceId, {
+        command,
+        commandType: 'customize',
+        parameter: 'default',
+      });
+    },
     turnLightOff(deviceId) {
       return sendCommand(deviceId, {
         command: 'turnOff',
@@ -451,15 +492,7 @@ export function createSwitchBotClient(
 
   async function sendCommand(
     deviceId: string,
-    command: {
-      command:
-        | 'turnOn'
-        | 'turnOff'
-        | 'setPosition'
-        | 'brightnessUp'
-        | 'brightnessDown';
-      parameter: string;
-    },
+    command: CommandBody,
   ): Promise<CommandOutcome> {
     if (!privateDeviceIdSchema.safeParse(deviceId).success)
       return {
